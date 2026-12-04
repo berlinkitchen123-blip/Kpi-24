@@ -119,6 +119,21 @@ export interface Employee {
   createdAt: string;
 }
 
+/** cities/{cityId}/weekEntries/{YYYY-MM-DD} — Monday date as ID */
+export interface WeekEntry {
+  id: string;             // YYYY-MM-DD (Monday)
+  lunchRevenue: number;
+  lunchFoodCost: number;
+  waste: number;
+  lunchDeliveryCost: number;
+  kitchenStaffCost: number;
+  utilitiesRent: number;
+  lunchMeals: number;
+  marketingCost: number;
+  otherRevenue: number;
+  updatedAt: string;
+}
+
 export type CateringType = "Buffet" | "Finger food" | "Lunch boxes" | "BBQ" | "Other";
 
 /** cities/{cityId}/cateringEvents/{id} */

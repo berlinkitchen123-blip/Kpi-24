@@ -101,6 +101,17 @@ export function useConfig() {
   return c;
 }
 
+export function useWeekEntries(mondays: string[]) {
+  const { cityId } = useAuth();
+  const key = mondays.join(",");
+  const [e, setE] = useState<Record<string, import("@/types").WeekEntry> | null>(null);
+  useEffect(() => {
+    if (!cityId) return;
+    return data.subscribeWeekEntries(cityId, key.split(","), setE);
+  }, [cityId, key]);
+  return e;
+}
+
 export function useCateringEvents(months: string[]) {
   const { cityId } = useAuth();
   const key = months.join(",");
