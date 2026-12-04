@@ -71,7 +71,7 @@ export function DailyEntry() {
   const { totalRev, totalCOGS, gm, packPay, cm1, cm2 } = calc(form);
   const fcPct = totalRev > 0 ? totalCOGS / totalRev : 0;
   const pct = (a: number, b: number) => b > 0 ? fmtPct((a / b) * 100) : "–";
-  const isToday = date === todayIso();
+  const isToday = false; // future dates allowed
   const hasSaved = !!dayData?.[date];
 
   const F = (k: keyof Form, label: string, hint?: string) => (
@@ -95,7 +95,7 @@ export function DailyEntry() {
         <div className="flex items-center gap-1">
           <Button size="icon" variant="outline" onClick={() => setDate(shiftDay(date, -1))}><ChevronLeft className="h-4 w-4" /></Button>
           <div className="text-center px-2">
-            <input type="date" value={date} max={todayIso()}
+            <input type="date" value={date}
               onChange={(e) => setDate(e.target.value)}
               className="border border-line rounded-lg px-2 py-1 text-sm font-semibold focus:border-brand outline-none" />
             <div className="text-[11px] text-muted mt-0.5">{dayName(date)}</div>
