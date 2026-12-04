@@ -37,10 +37,10 @@ function sumDays(
   if (catFC  > 0) s.cateringFoodCost = catFC;
   if (catDel > 0 && s.totalDelivery === 0) s.totalDelivery = catDel;
 
-  // Utilities auto from Utilities page — prorate by days in column
-  if (utilityMonthlyTotal > 0 && s.utilitiesRent === 0) {
+  // Utilities auto from Utilities page — only for current month onwards
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  if (utilityMonthlyTotal > 0 && s.utilitiesRent === 0 && from.slice(0, 7) >= currentMonth) {
     const colDays = daysBetween(from, to);
-    // Determine which month's day-count to use (use the month of `from`)
     const [y, mo] = from.split("-").map(Number);
     const daysInMonth = new Date(y, mo, 0).getDate();
     s.utilitiesRent = Math.round((utilityMonthlyTotal / daysInMonth) * colDays * 100) / 100;
