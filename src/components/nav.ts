@@ -35,7 +35,7 @@ export const NAV: NavItem[] = [
 ];
 
 /** Screens up to this phase are built. */
-export const LIVE_PHASE = 3;
+export const LIVE_PHASE = 6;
 
 export const PHASES: Record<number, string> = {
   1: "Foundation",

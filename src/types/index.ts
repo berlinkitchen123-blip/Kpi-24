@@ -100,6 +100,36 @@ export interface CityConfig {
   approvalLimit: number;
 }
 
+export type ContractType = "fulltime" | "parttime" | "minijob" | "agency";
+
+export interface WorkingHours {
+  mon: number; tue: number; wed: number; thu: number; fri: number; sat: number; sun: number;
+}
+
+/** cities/{cityId}/employees/{id} */
+export interface Employee {
+  id: string;
+  name: string;
+  contractType: ContractType;
+  monthlySalary: number; // gross EUR
+  workingHours: WorkingHours;
+  birthdate: string; // YYYY-MM-DD
+  startDate: string; // YYYY-MM-DD
+  active: boolean;
+  createdAt: string;
+}
+
+export type UtilityCategory = "electricity" | "gas" | "water" | "internet" | "rent" | "leasing" | "insurance" | "other";
+
+/** cities/{cityId}/utilityItems/{id} */
+export interface UtilityItem {
+  id: string;
+  name: string;
+  monthlyCharge: number; // EUR
+  category: UtilityCategory;
+  createdAt: string;
+}
+
 export interface CategoryKpi {
   category: CategoryId;
   spent: number;

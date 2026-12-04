@@ -39,6 +39,9 @@ const Budgets = lazy(lazyRetry(() => import("@/features/budgets/Budgets").then((
 const Kpis = lazy(lazyRetry(() => import("@/features/kpi/Kpis").then((m) => ({ default: m.Kpis }))));
 const Approvals = lazy(lazyRetry(() => import("@/features/approvals/Approvals").then((m) => ({ default: m.Approvals }))));
 const Utilities = lazy(lazyRetry(() => import("@/features/utilities/Utilities").then((m) => ({ default: m.Utilities }))));
+const Fuel = lazy(lazyRetry(() => import("@/features/fuel/Fuel").then((m) => ({ default: m.Fuel }))));
+const Employees = lazy(lazyRetry(() => import("@/features/employees/Employees").then((m) => ({ default: m.Employees }))));
+const Reports = lazy(lazyRetry(() => import("@/features/reports/Reports").then((m) => ({ default: m.Reports }))));
 
 const SCREENS: Record<string, ReactElement> = {
   "/settings": <Settings />,
@@ -49,6 +52,9 @@ const SCREENS: Record<string, ReactElement> = {
   "/kpis": <Kpis />,
   "/approvals": <Approvals />,
   "/utilities": <Utilities />,
+  "/fuel": <Fuel />,
+  "/employees": <Employees />,
+  "/reports": <Reports />,
 };
 
 const RouteFallback = () => <div className="p-10 text-center text-sm text-muted">Loading…</div>;
