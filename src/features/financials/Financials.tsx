@@ -29,6 +29,7 @@ function sumDays(
   expenses: Expense[],
   utilityMonthlyTotal: number,
   staffMonthlyTotal: number,
+  logisticsStaffMonthly: number,
   from: string,
   to: string,
 ) {
@@ -61,13 +62,20 @@ function sumDays(
     s.utilitiesRent = Math.round((utilityMonthlyTotal / daysInMonth) * colDays * 100) / 100;
   }
 
-  // Kitchen staff auto from Employees page — current month onwards, spread over Mon–Fri
+  // Kitchen staff auto from Employees (kitchen role) — current month onwards, Mon–Fri
   if (staffMonthlyTotal > 0 && s.kitchenStaffCost === 0 && from.slice(0, 7) >= currentMonth) {
     const colWorkDays = workingDaysBetween(from, to);
     const monthWorkDays = workingDaysInMonth(from.slice(0, 7));
-    if (monthWorkDays > 0 && colWorkDays > 0) {
+    if (monthWorkDays > 0 && colWorkDays > 0)
       s.kitchenStaffCost = Math.round((staffMonthlyTotal / monthWorkDays) * colWorkDays * 100) / 100;
-    }
+  }
+
+  // Logistics staff auto from Employees (logistics role) → adds to Total Delivery, Mon–Fri
+  if (logisticsStaffMonthly > 0 && from.slice(0, 7) >= currentMonth) {
+    const colWorkDays = workingDaysBetween(from, to);
+    const monthWorkDays = workingDaysInMonth(from.slice(0, 7));
+    if (monthWorkDays > 0 && colWorkDays > 0)
+      s.totalDelivery += Math.round((logisticsStaffMonthly / monthWorkDays) * colWorkDays * 100) / 100;
   }
 
   return s;
@@ -225,8 +233,13 @@ export function Financials() {
     [utilityItems],
   );
   const employees = useEmployees();
+  // Kitchen role → kitchenStaffCost; Logistics role → adds to totalDelivery
   const staffMonthlyTotal = useMemo(
-    () => (employees ?? []).filter((e) => e.active).reduce((s, e) => s + e.monthlySalary, 0),
+    () => (employees ?? []).filter((e) => e.active && (e.employeeRole ?? "kitchen") === "kitchen").reduce((s, e) => s + e.monthlySalary, 0),
+    [employees],
+  );
+  const logisticsStaffMonthlyTotal = useMemo(
+    () => (employees ?? []).filter((e) => e.active && e.employeeRole === "logistics").reduce((s, e) => s + e.monthlySalary, 0),
     [employees],
   );
 
@@ -248,17 +261,17 @@ export function Financials() {
       const days = Object.values(dayData).filter((d) => d.id >= from && d.id <= to);
       const cats = (cateringEvents ?? []).filter((e) => e.date >= from && e.date <= to);
       const exps = (allExpenses ?? []).filter((e) => e.date >= from && e.date <= to);
-      return pl(sumDays(days, cats, exps, utilityMonthlyTotal, staffMonthlyTotal, from, to));
+      return pl(sumDays(days, cats, exps, utilityMonthlyTotal, staffMonthlyTotal, logisticsStaffMonthlyTotal, from, to));
     });
-  }, [cols, dayData, cateringEvents, allExpenses, utilityMonthlyTotal, staffMonthlyTotal]);
+  }, [cols, dayData, cateringEvents, allExpenses, utilityMonthlyTotal, staffMonthlyTotal, logisticsStaffMonthlyTotal]);
 
   // Total column
   const total = useMemo(() => {
     const allDays = Object.values(dayData ?? {}).filter((d) => d.id >= rangeFrom && d.id <= rangeTo);
     const allCats = (cateringEvents ?? []).filter((e) => e.date >= rangeFrom && e.date <= rangeTo);
     const rangeExps = (allExpenses ?? []).filter((e) => e.date >= rangeFrom && e.date <= rangeTo);
-    return pl(sumDays(allDays, allCats, rangeExps, utilityMonthlyTotal, staffMonthlyTotal, rangeFrom, rangeTo));
-  }, [dayData, cateringEvents, allExpenses, utilityMonthlyTotal, staffMonthlyTotal, rangeFrom, rangeTo]);
+    return pl(sumDays(allDays, allCats, rangeExps, utilityMonthlyTotal, staffMonthlyTotal, logisticsStaffMonthlyTotal, rangeFrom, rangeTo));
+  }, [dayData, cateringEvents, allExpenses, utilityMonthlyTotal, staffMonthlyTotal, logisticsStaffMonthlyTotal, rangeFrom, rangeTo]);
 
   return (
     <div className="mx-auto max-w-full space-y-4">

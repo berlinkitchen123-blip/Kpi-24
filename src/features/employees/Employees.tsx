@@ -6,7 +6,7 @@ import { useAuth, usePermissions } from "@/hooks/useAuth";
 import { useEmployees } from "@/hooks/useLive";
 import { data } from "@/lib/data";
 import { fmtEur } from "@/lib/format";
-import type { ContractType, Employee, WorkingHours } from "@/types";
+import type { ContractType, Employee, EmployeeRole, WorkingHours } from "@/types";
 
 const CONTRACT_LABELS: Record<ContractType, string> = {
   fulltime: "Full-time", parttime: "Part-time", minijob: "Minijob", agency: "Agency staff",
@@ -25,7 +25,9 @@ const BLANK_HOURS: WorkingHours = { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat:
 
 function emptyForm() {
   return {
-    name: "", contractType: "fulltime" as ContractType, monthlySalary: "",
+    name: "", contractType: "fulltime" as ContractType,
+    employeeRole: "kitchen" as EmployeeRole,
+    monthlySalary: "",
     workingHours: { ...BLANK_HOURS },
     birthdate: "", startDate: "", active: true,
   };
@@ -45,7 +47,7 @@ export function Employees() {
 
   const openNew = () => { setForm(emptyForm()); setEditing(null); setShowForm(true); };
   const openEdit = (e: Employee) => {
-    setForm({ name: e.name, contractType: e.contractType, monthlySalary: String(e.monthlySalary), workingHours: { ...e.workingHours }, birthdate: e.birthdate, startDate: e.startDate, active: e.active });
+    setForm({ name: e.name, contractType: e.contractType, employeeRole: e.employeeRole ?? "kitchen", monthlySalary: String(e.monthlySalary), workingHours: { ...e.workingHours }, birthdate: e.birthdate, startDate: e.startDate, active: e.active });
     setEditing(e);
     setShowForm(true);
   };
@@ -60,7 +62,8 @@ export function Employees() {
     setSaving(true);
     await data.setEmployee(cityId, {
       ...(editing ? { id: editing.id } : {}),
-      name: form.name.trim(), contractType: form.contractType, monthlySalary: salary,
+      name: form.name.trim(), contractType: form.contractType, employeeRole: form.employeeRole,
+      monthlySalary: salary,
       workingHours: form.workingHours, birthdate: form.birthdate, startDate: form.startDate, active: form.active,
     });
     setSaving(false);
@@ -95,6 +98,12 @@ export function Employees() {
             <Field label="Contract type">
               <select className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm outline-none focus:border-brand" value={form.contractType} onChange={(e) => setForm((f) => ({ ...f, contractType: e.target.value as ContractType }))}>
                 {Object.entries(CONTRACT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </Field>
+            <Field label="Role">
+              <select className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm outline-none focus:border-brand" value={form.employeeRole} onChange={(e) => setForm((f) => ({ ...f, employeeRole: e.target.value as EmployeeRole }))}>
+                <option value="kitchen">🍳 Kitchen — costs counted in Kitchen Staff</option>
+                <option value="logistics">🚐 Logistics — costs counted in Total Delivery</option>
               </select>
             </Field>
             <Field label="Monthly salary (€ gross)">
@@ -163,6 +172,7 @@ export function Employees() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-medium">{e.name}</span>
                       <Badge tone={CONTRACT_TONE[e.contractType]}>{CONTRACT_LABELS[e.contractType]}</Badge>
+                      <Badge tone={e.employeeRole === "logistics" ? "amber" : "brand"}>{e.employeeRole === "logistics" ? "🚐 Logistics" : "🍳 Kitchen"}</Badge>
                       {!e.active && <Badge tone="neutral">Inactive</Badge>}
                     </div>
                     <p className="text-xs text-muted mt-0.5">
