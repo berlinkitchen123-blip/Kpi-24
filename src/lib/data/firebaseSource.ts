@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import { fb } from "@/lib/firebase/config";
 import { blobToDataUrl } from "@/lib/image";
-import type { Budget, City, Employee, Expense, MeterReading, Revenue, Task, UtilityItem } from "@/types";
+import type { Budget, CateringEvent, City, Employee, Expense, MeterReading, Revenue, Task, UtilityItem } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 const iso = (v: unknown): string | null =>
@@ -114,6 +114,31 @@ export const firebaseSource: DataSource = {
   },
   async setConfig(cityId, c) {
     await setDoc(doc(fb().db, "cities", cityId, "config", "general"), c, { merge: true });
+  },
+
+  subscribeCateringEvents(cityId, months, cb) {
+    const { db } = fb();
+    const from = months[0] + "-01";
+    const to = months[months.length - 1] + "-31";
+    const q = query(
+      collection(db, "cities", cityId, "cateringEvents"),
+      where("date", ">=", from), where("date", "<=", to),
+      orderBy("date", "desc"),
+    );
+    return onSnapshot(q, (snap) =>
+      cb(snap.docs.map((d) => ({ ...(d.data() as CateringEvent), id: d.id, createdAt: iso(d.data().createdAt) ?? "" }))),
+    );
+  },
+  async setCateringEvent(cityId, e) {
+    if (e.id) {
+      await setDoc(doc(fb().db, "cities", cityId, "cateringEvents", e.id), { ...e, updatedAt: serverTimestamp() }, { merge: true });
+      return e.id;
+    }
+    const r = await addDoc(collection(fb().db, "cities", cityId, "cateringEvents"), { ...e, createdAt: serverTimestamp() });
+    return r.id;
+  },
+  async deleteCateringEvent(cityId, id) {
+    await deleteDoc(doc(fb().db, "cities", cityId, "cateringEvents", id));
   },
 
   subscribeEmployees(cityId, cb) {

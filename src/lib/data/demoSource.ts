@@ -1,4 +1,4 @@
-import type { Budget, City, CityConfig, Employee, Expense, MeterReading, Revenue, SyncState, Task, UtilityItem } from "@/types";
+import type { Budget, CateringEvent, City, CityConfig, Employee, Expense, MeterReading, Revenue, SyncState, Task, UtilityItem } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 // In-memory sample data for the preview. Nothing is persisted; reload resets it.
@@ -40,6 +40,13 @@ const expenses: Expense[] = [];
 const budgets: Record<string, Budget> = {};
 const revenue: Record<string, Revenue> = {};
 const meterReadings: Record<string, MeterReading> = {};
+
+let cateringEvents: CateringEvent[] = [
+  { id: "c1", date: "2026-11-05", client: "DMRZ", cateringType: "Buffet", guests: 35, netRevenue: 661.5, foodCost: 146.55, packaging: 0, deliveryCost: 120, serviceStaff: 0, note: "", createdAt: ago(700), enteredBy: "demo", enteredByName: "Harsh" },
+  { id: "c2", date: "2026-11-12", client: "Rumble", cateringType: "Finger food", guests: 22, netRevenue: 484, foodCost: 74, packaging: 0, deliveryCost: 90, serviceStaff: 0, note: "", createdAt: ago(650), enteredBy: "demo", enteredByName: "Harsh" },
+  { id: "c3", date: "2026-11-19", client: "Grant Thornton", cateringType: "Finger food", guests: 40, netRevenue: 823, foodCost: 158, packaging: 0, deliveryCost: 100, serviceStaff: 0, note: "", createdAt: ago(600), enteredBy: "demo", enteredByName: "Harsh" },
+  { id: "c4", date: "2026-11-28", client: "FORUM WHU Köln", cateringType: "Lunch boxes", guests: 550, netRevenue: 1650, foodCost: 1307, packaging: 0, deliveryCost: 0, serviceStaff: 0, note: "Over target", createdAt: ago(550), enteredBy: "demo", enteredByName: "Harsh" },
+];
 
 let employees: Employee[] = [
   { id: "emp1", name: "Ahmad Karimi", contractType: "fulltime", monthlySalary: 2800, workingHours: { mon: 8, tue: 8, wed: 8, thu: 8, fri: 8, sat: 0, sun: 0 }, birthdate: "1990-05-14", startDate: "2026-01-01", active: true, createdAt: ago(720) },
@@ -189,6 +196,23 @@ export const demoSource: DataSource = {
   subscribeConfig: (_c, cb) => sub(() => cb({ ...config })),
   async setConfig(_c, c) {
     config = { ...config, ...c };
+    emit();
+  },
+
+  subscribeCateringEvents: (_c, months, cb) => sub(() => {
+    const from = months[0] + "-01", to = months[months.length - 1] + "-31";
+    cb(cateringEvents.filter((e) => e.date >= from && e.date <= to).sort((a, b) => b.date.localeCompare(a.date)));
+  }),
+  async setCateringEvent(_c, e) {
+    const id = e.id ?? `c${++idc}`;
+    const i = cateringEvents.findIndex((x) => x.id === id);
+    const rec: CateringEvent = { ...e, id, createdAt: e.id ? (cateringEvents[i]?.createdAt ?? new Date().toISOString()) : new Date().toISOString() };
+    if (i >= 0) cateringEvents[i] = rec; else cateringEvents.push(rec);
+    emit(); return id;
+  },
+  async deleteCateringEvent(_c, id) {
+    const i = cateringEvents.findIndex((x) => x.id === id);
+    if (i >= 0) cateringEvents.splice(i, 1);
     emit();
   },
 
