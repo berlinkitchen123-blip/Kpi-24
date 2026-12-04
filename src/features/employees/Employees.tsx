@@ -6,8 +6,7 @@ import { useAuth, usePermissions } from "@/hooks/useAuth";
 import { useEmployees } from "@/hooks/useLive";
 import { data } from "@/lib/data";
 import { fmtEur } from "@/lib/format";
-import { calcPayroll } from "@/lib/germanPayroll";
-import type { ContractType, Employee, TaxClass, WorkingHours } from "@/types";
+import type { ContractType, Employee, WorkingHours } from "@/types";
 
 const CONTRACT_LABELS: Record<ContractType, string> = {
   fulltime: "Full-time", parttime: "Part-time", minijob: "Minijob", agency: "Agency staff",
@@ -27,7 +26,6 @@ const BLANK_HOURS: WorkingHours = { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat:
 function emptyForm() {
   return {
     name: "", contractType: "fulltime" as ContractType, monthlySalary: "",
-    taxClass: 1 as TaxClass,
     workingHours: { ...BLANK_HOURS },
     birthdate: "", startDate: "", active: true,
   };
@@ -47,7 +45,7 @@ export function Employees() {
 
   const openNew = () => { setForm(emptyForm()); setEditing(null); setShowForm(true); };
   const openEdit = (e: Employee) => {
-    setForm({ name: e.name, contractType: e.contractType, monthlySalary: String(e.monthlySalary), taxClass: (e.taxClass ?? 1) as TaxClass, workingHours: { ...e.workingHours }, birthdate: e.birthdate, startDate: e.startDate, active: e.active });
+    setForm({ name: e.name, contractType: e.contractType, monthlySalary: String(e.monthlySalary), workingHours: { ...e.workingHours }, birthdate: e.birthdate, startDate: e.startDate, active: e.active });
     setEditing(e);
     setShowForm(true);
   };
@@ -63,7 +61,6 @@ export function Employees() {
     await data.setEmployee(cityId, {
       ...(editing ? { id: editing.id } : {}),
       name: form.name.trim(), contractType: form.contractType, monthlySalary: salary,
-      taxClass: form.taxClass,
       workingHours: form.workingHours, birthdate: form.birthdate, startDate: form.startDate, active: form.active,
     });
     setSaving(false);
@@ -100,18 +97,8 @@ export function Employees() {
                 {Object.entries(CONTRACT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </Field>
-            <Field label="Monthly salary (€ gross / Brutto)">
+            <Field label="Monthly salary (€ gross)">
               <Input inputMode="decimal" placeholder="e.g. 2800" value={form.monthlySalary} onChange={(e) => setForm((f) => ({ ...f, monthlySalary: e.target.value }))} />
-            </Field>
-            <Field label="Steuerklasse (tax class)">
-              <select className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm outline-none focus:border-brand" value={form.taxClass} onChange={(e) => setForm((f) => ({ ...f, taxClass: Number(e.target.value) as TaxClass }))}>
-                <option value={1}>Klasse 1 — Single / Default</option>
-                <option value={2}>Klasse 2 — Single parent</option>
-                <option value={3}>Klasse 3 — Married, higher earner</option>
-                <option value={4}>Klasse 4 — Married, equal</option>
-                <option value={5}>Klasse 5 — Married, lower earner</option>
-                <option value={6}>Klasse 6 — Second job</option>
-              </select>
             </Field>
             <Field label="Birthdate">
               <Input type="date" value={form.birthdate} onChange={(e) => setForm((f) => ({ ...f, birthdate: e.target.value }))} />
@@ -139,29 +126,6 @@ export function Employees() {
               ))}
             </div>
           </div>
-
-          {/* Live payroll preview */}
-          {(() => {
-            const salary = parseFloat(String(form.monthlySalary).replace(",", "."));
-            if (!salary || salary <= 0) return null;
-            const p = calcPayroll(salary, form.taxClass, form.contractType);
-            return (
-              <div className="rounded-lg bg-slate-50 border border-line px-4 py-3 text-xs space-y-1">
-                <div className="font-semibold text-sm mb-2">Payroll estimate (Gehaltsabrechnung)</div>
-                <div className="flex justify-between"><span>Brutto</span><span className="font-semibold">{fmtEur(p.brutto)}</span></div>
-                {p.totalSV > 0 && <>
-                  <div className="flex justify-between text-muted"><span>RV (Rente) {(9.3).toFixed(1)}%</span><span>− {fmtEur(p.rv)}</span></div>
-                  <div className="flex justify-between text-muted"><span>AV (Arbeitsl.) {(1.3).toFixed(1)}%</span><span>− {fmtEur(p.av)}</span></div>
-                  <div className="flex justify-between text-muted"><span>KV (Kranken) {(9.0).toFixed(1)}%</span><span>− {fmtEur(p.kv)}</span></div>
-                  <div className="flex justify-between text-muted"><span>PV (Pflege) {(1.7).toFixed(1)}%</span><span>− {fmtEur(p.pv)}</span></div>
-                  <div className="flex justify-between border-t border-line pt-1 text-muted"><span>Total SV</span><span>− {fmtEur(p.totalSV)}</span></div>
-                  <div className="flex justify-between text-muted"><span>Lohnsteuer (Kl.{form.taxClass})</span><span>− {fmtEur(p.lohnsteuer)}</span></div>
-                </>}
-                <div className="flex justify-between border-t border-line pt-1 font-bold text-brand"><span>Netto</span><span>{fmtEur(p.netto)}</span></div>
-                <p className="text-muted italic pt-1">{p.note}</p>
-              </div>
-            );
-          })()}
 
           <div className="flex gap-2">
             <Button size="sm" onClick={save} disabled={saving}>{saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null} Save</Button>
@@ -201,18 +165,9 @@ export function Employees() {
                       <Badge tone={CONTRACT_TONE[e.contractType]}>{CONTRACT_LABELS[e.contractType]}</Badge>
                       {!e.active && <Badge tone="neutral">Inactive</Badge>}
                     </div>
-                    {(() => {
-                      const p = calcPayroll(e.monthlySalary, e.taxClass ?? 1, e.contractType);
-                      return (
-                        <p className="text-xs text-muted mt-0.5">
-                          <span className="text-ink font-medium">Brutto {fmtEur(p.brutto)}</span>
-                          {p.totalSV > 0 && <> → <span className="text-good font-medium">Netto {fmtEur(p.netto)}</span> <span>(SV {fmtEur(p.totalSV)} + Steuer {fmtEur(p.lohnsteuer)})</span></>}
-                          {p.totalSV === 0 && <> → <span className="text-good font-medium">Netto {fmtEur(p.netto)}</span> <span className="text-amber-600">(Minijob)</span></>}
-                          {" · "}{weeklyH} h/wk · Kl.{e.taxClass ?? 1}</p>
-                      );
-                    })()}
                     <p className="text-xs text-muted mt-0.5">
-                      {e.birthdate ? `Born ${e.birthdate}` : ""}
+                      {fmtEur(e.monthlySalary)}/mo · {weeklyH} h/wk
+                      {e.birthdate ? ` · Born ${e.birthdate}` : ""}
                       {e.startDate ? ` · Since ${e.startDate}` : ""}
                     </p>
                     <div className="flex gap-2 mt-1 flex-wrap">

@@ -101,7 +101,6 @@ export interface CityConfig {
 }
 
 export type ContractType = "fulltime" | "parttime" | "minijob" | "agency";
-export type TaxClass = 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface WorkingHours {
   mon: number; tue: number; wed: number; thu: number; fri: number; sat: number; sun: number;
@@ -112,8 +111,7 @@ export interface Employee {
   id: string;
   name: string;
   contractType: ContractType;
-  monthlySalary: number; // gross EUR (Brutto)
-  taxClass: TaxClass;   // Steuerklasse 1–6
+  monthlySalary: number; // gross EUR
   workingHours: WorkingHours;
   birthdate: string; // YYYY-MM-DD
   startDate: string; // YYYY-MM-DD

@@ -64,9 +64,9 @@ let cateringEvents: CateringEvent[] = [
 ];
 
 let employees: Employee[] = [
-  { id: "emp1", name: "Ahmad Karimi", contractType: "fulltime", taxClass: 1 as const, monthlySalary: 2800, workingHours: { mon: 8, tue: 8, wed: 8, thu: 8, fri: 8, sat: 0, sun: 0 }, birthdate: "1990-05-14", startDate: "2026-01-01", active: true, createdAt: ago(720) },
-  { id: "emp2", name: "Sara Müller", contractType: "parttime", taxClass: 1 as const, monthlySalary: 1400, workingHours: { mon: 4, tue: 4, wed: 4, thu: 4, fri: 4, sat: 0, sun: 0 }, birthdate: "1995-08-22", startDate: "2026-03-01", active: true, createdAt: ago(500) },
-  { id: "emp3", name: "Tomasz Kowalski", contractType: "minijob", taxClass: 1 as const, monthlySalary: 538, workingHours: { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 6, sun: 6 }, birthdate: "1988-11-03", startDate: "2026-06-01", active: true, createdAt: ago(200) },
+  { id: "emp1", name: "Ahmad Karimi", contractType: "fulltime", monthlySalary: 2800, workingHours: { mon: 8, tue: 8, wed: 8, thu: 8, fri: 8, sat: 0, sun: 0 }, birthdate: "1990-05-14", startDate: "2026-01-01", active: true, createdAt: ago(720) },
+  { id: "emp2", name: "Sara Müller", contractType: "parttime", monthlySalary: 1400, workingHours: { mon: 4, tue: 4, wed: 4, thu: 4, fri: 4, sat: 0, sun: 0 }, birthdate: "1995-08-22", startDate: "2026-03-01", active: true, createdAt: ago(500) },
+  { id: "emp3", name: "Tomasz Kowalski", contractType: "minijob", monthlySalary: 538, workingHours: { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 6, sun: 6 }, birthdate: "1988-11-03", startDate: "2026-06-01", active: true, createdAt: ago(200) },
 ];
 
 let utilityItems: UtilityItem[] = [
