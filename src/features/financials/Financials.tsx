@@ -4,10 +4,14 @@
  */
 import { useMemo, useState } from "react";
 import { Card } from "@/components/ui";
-import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees } from "@/hooks/useLive";
+import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees, useAllExpenses } from "@/hooks/useLive";
 import { cn, fmtEur, fmtPct } from "@/lib/format";
 import { weekMonday } from "@/lib/kpi";
-import type { CateringEvent, DayEntry } from "@/types";
+import type { CateringEvent, DayEntry, Expense } from "@/types";
+
+// Logistics subcategories → Total Delivery vs Other Logistics
+const DELIVERY_SUBS = ["Vehicle lease", "Vehicle rental", "3rd-party delivery"];
+const netOf = (e: Expense) => e.vatRate > 0 ? e.amount / (1 + e.vatRate / 100) : e.amount;
 
 type Period = "weekly" | "monthly" | "yearly";
 const PACK_RATE = 0.03;
@@ -22,6 +26,7 @@ const v = (n: number | undefined) => n ?? 0;
 function sumDays(
   days: DayEntry[],
   catEvents: CateringEvent[],
+  expenses: Expense[],
   utilityMonthlyTotal: number,
   staffMonthlyTotal: number,
   from: string,
@@ -37,6 +42,14 @@ function sumDays(
   if (catRev > 0) s.cateringRevenue = catRev;
   if (catFC  > 0) s.cateringFoodCost = catFC;
   if (catDel > 0 && s.totalDelivery === 0) s.totalDelivery = catDel;
+
+  // Delivery & logistics auto from Expenses — always (all months)
+  const rangeExp = expenses.filter((e) => e.date >= from && e.date <= to);
+  const fuelTotal = rangeExp.filter((e) => e.category === "fuel").reduce((acc, e) => acc + netOf(e), 0);
+  const logDelivery = rangeExp.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + netOf(e), 0);
+  const logOther = rangeExp.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + netOf(e), 0);
+  if (s.totalDelivery === 0 && (fuelTotal + logDelivery) > 0) s.totalDelivery = Math.round((fuelTotal + logDelivery) * 100) / 100;
+  if (s.logisticsCost === 0 && logOther > 0) s.logisticsCost = Math.round(logOther * 100) / 100;
 
   const currentMonth = new Date().toISOString().slice(0, 7);
 
@@ -205,6 +218,7 @@ export function Financials() {
   const rangeFrom = cols[0]?.from ?? today;
   const rangeTo = cols[cols.length - 1]?.to ?? today;
   const dayData = useDayEntries(rangeFrom, rangeTo);
+  const allExpenses = useAllExpenses();
   const utilityItems = useUtilityItems();
   const utilityMonthlyTotal = useMemo(
     () => (utilityItems ?? []).reduce((s, i) => s + i.monthlyCharge, 0),
@@ -233,16 +247,18 @@ export function Financials() {
     return cols.map(({ from, to }) => {
       const days = Object.values(dayData).filter((d) => d.id >= from && d.id <= to);
       const cats = (cateringEvents ?? []).filter((e) => e.date >= from && e.date <= to);
-      return pl(sumDays(days, cats, utilityMonthlyTotal, staffMonthlyTotal, from, to));
+      const exps = (allExpenses ?? []).filter((e) => e.date >= from && e.date <= to);
+      return pl(sumDays(days, cats, exps, utilityMonthlyTotal, staffMonthlyTotal, from, to));
     });
-  }, [cols, dayData, cateringEvents, utilityMonthlyTotal, staffMonthlyTotal]);
+  }, [cols, dayData, cateringEvents, allExpenses, utilityMonthlyTotal, staffMonthlyTotal]);
 
   // Total column
   const total = useMemo(() => {
     const allDays = Object.values(dayData ?? {}).filter((d) => d.id >= rangeFrom && d.id <= rangeTo);
     const allCats = (cateringEvents ?? []).filter((e) => e.date >= rangeFrom && e.date <= rangeTo);
-    return pl(sumDays(allDays, allCats, utilityMonthlyTotal, staffMonthlyTotal, rangeFrom, rangeTo));
-  }, [dayData, cateringEvents, utilityMonthlyTotal, staffMonthlyTotal, rangeFrom, rangeTo]);
+    const rangeExps = (allExpenses ?? []).filter((e) => e.date >= rangeFrom && e.date <= rangeTo);
+    return pl(sumDays(allDays, allCats, rangeExps, utilityMonthlyTotal, staffMonthlyTotal, rangeFrom, rangeTo));
+  }, [dayData, cateringEvents, allExpenses, utilityMonthlyTotal, staffMonthlyTotal, rangeFrom, rangeTo]);
 
   return (
     <div className="mx-auto max-w-full space-y-4">

@@ -23,10 +23,11 @@ const PAYMENT: { value: PaymentMethod; label: string }[] = [
   { value: "invoice", label: "Invoice" },
 ];
 
-/** German VAT defaults: food 7 %, rent/insurance/payroll 0 %, everything else 19 %. */
+/** German VAT defaults: food 7 %, rent/insurance/payroll 0 %, logistics/fuel 0 % (net only), everything else 19 %. */
 export function defaultVat(category: CategoryId, sub: string) {
   if (category === "tempfood") return 7;
   if (category === "employees") return 0;
+  if (category === "logistics" || category === "fuel") return 0;
   if (["Rent", "Insurance", "Licences"].includes(sub)) return 0;
   return 19;
 }
@@ -185,12 +186,18 @@ export function ExpenseForm({ initial, suppliers, submitLabel, onSubmit }: Expen
             <button type="button" className={cn("rounded px-1.5 py-0.5 hover:bg-slate-100", date === yesterday && "bg-slate-100 font-medium")} onClick={() => setDate(yesterday)}>Yesterday</button>
           </div>
         </Field>
-        <Field group label="VAT">
-          <Segmented label="VAT" value={vat} onChange={setVat} className="w-full" options={[{ value: 19, label: "19 %" }, { value: 7, label: "7 %" }, { value: 0, label: "0 %" }]} />
-          {Number.isFinite(value) && value > 0 && vat > 0 && (
-            <span className="tabular mt-1 block text-[11px] text-muted">net {fmtEur(value / (1 + vat / 100))} · VAT {fmtEur(value - value / (1 + vat / 100))}</span>
-          )}
-        </Field>
+        {category !== "logistics" && category !== "fuel" ? (
+          <Field group label="VAT">
+            <Segmented label="VAT" value={vat} onChange={setVat} className="w-full" options={[{ value: 19, label: "19 %" }, { value: 7, label: "7 %" }, { value: 0, label: "0 %" }]} />
+            {Number.isFinite(value) && value > 0 && vat > 0 && (
+              <span className="tabular mt-1 block text-[11px] text-muted">net {fmtEur(value / (1 + vat / 100))} · VAT {fmtEur(value - value / (1 + vat / 100))}</span>
+            )}
+          </Field>
+        ) : (
+          <Field group label="VAT">
+            <span className="inline-flex h-9 items-center rounded-lg bg-slate-100 px-3 text-sm text-muted">0 % (net — logistics/fuel)</span>
+          </Field>
+        )}
       </div>
 
       <Field group label="Paid by">
