@@ -8,7 +8,7 @@ import { Save, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
 import { Field, useToast } from "@/components/overlay";
 import { useAuth, usePermissions } from "@/hooks/useAuth";
-import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees } from "@/hooks/useLive";
+import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees, useExpenses } from "@/hooks/useLive";
 import { data } from "@/lib/data";
 import { fmtEur, fmtPct, todayIso } from "@/lib/format";
 import { weekMonday } from "@/lib/kpi";
@@ -100,6 +100,17 @@ export function DailyEntry() {
   }, [weekData, date]);
 
   // Auto-fetch catering data for this day from Catering Log
+  // Auto-fill delivery & logistics from expenses for this day
+  const dayExpenses = useExpenses(date, date);
+  const DELIVERY_SUBS = ["Vehicle lease", "Vehicle rental", "3rd-party delivery"];
+  const netOf = (e: { amount: number; vatRate: number }) => e.vatRate > 0 ? e.amount / (1 + e.vatRate / 100) : e.amount;
+  const autoDelivery = useMemo(() => {
+    const exps = dayExpenses ?? [];
+    const fuel = exps.filter((e) => e.category === "fuel").reduce((s, e) => s + netOf(e), 0);
+    const ld = exps.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((s, e) => s + netOf(e), 0);
+    return { totalDelivery: Math.round((fuel + ld) * 100) / 100, logisticsCost: Math.round(exps.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((s, e) => s + netOf(e), 0) * 100) / 100 };
+  }, [dayExpenses]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const catMonth = date.slice(0, 7);
   const cateringEvents = useCateringEvents([catMonth]);
   const dayCatering = cateringEvents?.filter((e) => e.date === date) ?? [];
@@ -119,6 +130,8 @@ export function DailyEntry() {
     } else {
       // No saved entry — pre-fill recurring fields from month/week
       const f = empty();
+      if (autoDelivery.totalDelivery > 0) f.totalDelivery = autoDelivery.totalDelivery;
+      if (autoDelivery.logisticsCost > 0) f.logisticsCost = autoDelivery.logisticsCost;
       if (autoUtilities) f.utilitiesRent = autoUtilities.value;
       if (autoStaffFromEmployees) f.kitchenStaffCost = autoStaffFromEmployees.value;
       else if (autoStaff) f.kitchenStaffCost = autoStaff.value;
@@ -226,8 +239,28 @@ export function DailyEntry() {
       <Card className="p-4 space-y-3">
         <h2 className="text-[11px] font-bold tracking-widest uppercase text-brand">Operational Costs</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          {F("totalDelivery", "Total Delivery (€)", "(lunch + catering)")}
-          {F("logisticsCost", "Other Logistics (€)")}
+          <Field label="Total Delivery (€)">
+            <div className="space-y-1">
+              <Input className="bg-yellow-50 border-yellow-300 focus:border-brand" inputMode="decimal"
+                disabled={!isManager} placeholder="0"
+                value={form.totalDelivery > 0 ? String(form.totalDelivery) : ""}
+                onChange={(e) => set("totalDelivery", e.target.value)} />
+              {autoDelivery.totalDelivery > 0 && !dayData?.[date] && (
+                <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">Auto from Fuel &amp; Logistics expenses (net)</p>
+              )}
+            </div>
+          </Field>
+          <Field label="Other Logistics (€)">
+            <div className="space-y-1">
+              <Input className="bg-yellow-50 border-yellow-300 focus:border-brand" inputMode="decimal"
+                disabled={!isManager} placeholder="0"
+                value={form.logisticsCost > 0 ? String(form.logisticsCost) : ""}
+                onChange={(e) => set("logisticsCost", e.target.value)} />
+              {autoDelivery.logisticsCost > 0 && !dayData?.[date] && (
+                <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">Auto from Logistics expenses (tolls/parking/repairs)</p>
+              )}
+            </div>
+          </Field>
 
           {/* Kitchen staff — weekly auto */}
           <Field label="Kitchen staff (€)">
