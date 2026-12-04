@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { Card } from "@/components/ui";
 import { useDayEntries, useCateringEvents } from "@/hooks/useLive";
 import { cn, fmtEur, fmtPct } from "@/lib/format";
-import { weekLabel, weekMonday } from "@/lib/kpi";
+import { weekMonday } from "@/lib/kpi";
 import type { CateringEvent, DayEntry } from "@/types";
 
 type Period = "weekly" | "monthly" | "yearly";
