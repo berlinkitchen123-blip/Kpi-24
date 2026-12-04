@@ -65,22 +65,26 @@ function getWeeklyCols(weekStart: string): Col[] {
   });
 }
 
-/** Monthly view: one column per week, clamped to the month's 1st–last day */
+/** Monthly view: one column per week, clamped strictly to 1st–last of month */
 function getMonthlyCols(month: string): Col[] {
   const [y, mo] = month.split("-").map(Number);
   const monthFirst = `${month}-01`;
   const monthLast = `${month}-${String(new Date(y, mo, 0).getDate()).padStart(2, "0")}`;
   const cols: Col[] = [];
-  // Start from the Monday on or before the 1st
   const d = new Date(monthFirst + "T12:00:00");
+  // Move to Monday of the first week that touches this month
   while (d.getDay() !== 1) d.setDate(d.getDate() - 1);
   while (d.toISOString().slice(0, 10) <= monthLast) {
     const mon = d.toISOString().slice(0, 10);
     const sun = new Date(d); sun.setDate(sun.getDate() + 6);
-    // Clamp both ends to the month boundary
+    // Clamp to month boundaries
     const from = mon < monthFirst ? monthFirst : mon;
     const to = sun.toISOString().slice(0, 10) > monthLast ? monthLast : sun.toISOString().slice(0, 10);
-    cols.push({ label: weekLabel(mon), from, to });
+    // Label as date range e.g. "1–6" so there's no ISO week number confusion
+    const fromDay = parseInt(from.slice(8));
+    const toDay = parseInt(to.slice(8));
+    const label = fromDay === toDay ? `${fromDay}` : `${fromDay}–${toDay}`;
+    cols.push({ label, from, to });
     d.setDate(d.getDate() + 7);
   }
   return cols;
