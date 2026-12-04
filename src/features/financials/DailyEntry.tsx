@@ -129,16 +129,14 @@ export function DailyEntry() {
 
       if (date >= start && date <= periodEnd) {
         fillUpDate = start;
-        // Count only days WITH revenue in this period (up to and including 'date')
-        // A day counts if DayEntry exists with lunchRevenue + cateringRevenue + otherRevenue > 0
-        // OR if it's today and we're currently filling in revenue
-        const totalRev = (form.lunchRevenue || 0) + (catRevenue || 0) + (form.otherRevenue || 0);
+        // Count days WITH saved revenue in this period (up to and including 'date')
+        // Current date always counts (user is opening it to enter revenue)
         let count = 0;
         const d = new Date(start + "T12:00:00"), end = new Date(date + "T12:00:00");
         while (d <= end) {
           const dStr = d.toISOString().slice(0, 10);
           if (dStr === date) {
-            if (totalRev > 0) count++; // today — count if we have revenue
+            count++; // current date always counts
           } else {
             const entry = allDayData[dStr];
             if (entry) {
@@ -159,7 +157,7 @@ export function DailyEntry() {
     const ld = todayExps.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((s, e) => s + netOf(e), 0);
     const lo = todayExps.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((s, e) => s + netOf(e), 0);
     return { totalDelivery: Math.round((dailyFuel + ld) * 100) / 100, logisticsCost: Math.round(lo * 100) / 100, fillUpDate, dailyFuel, revenueDaysInPeriod };
-  }, [recentExpenses, periodDayData, date, form.lunchRevenue, form.otherRevenue, catRevenue]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recentExpenses, periodDayData, date]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const catMonth = date.slice(0, 7);
   const cateringEvents = useCateringEvents([catMonth]);
