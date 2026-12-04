@@ -61,7 +61,8 @@ export function DailyEntry() {
     [utilityItems],
   );
   const autoUtilities = useMemo(() => {
-    if (utilityMonthlyTotal <= 0) return null;
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    if (utilityMonthlyTotal <= 0 || date.slice(0, 7) < currentMonth) return null;
     const [y, m] = date.split("-").map(Number);
     const daysInMonth = new Date(y, m, 0).getDate();
     const daily = Math.round((utilityMonthlyTotal / daysInMonth) * 100) / 100;
