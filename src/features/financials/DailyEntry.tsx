@@ -8,7 +8,7 @@ import { Save, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
 import { Field, useToast } from "@/components/overlay";
 import { useAuth, usePermissions } from "@/hooks/useAuth";
-import { useDayEntries, useCateringEvents, useUtilityItems } from "@/hooks/useLive";
+import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees } from "@/hooks/useLive";
 import { data } from "@/lib/data";
 import { fmtEur, fmtPct, todayIso } from "@/lib/format";
 import { weekMonday } from "@/lib/kpi";
@@ -69,7 +69,26 @@ export function DailyEntry() {
     return { value: daily, monthlyTotal: utilityMonthlyTotal };
   }, [utilityMonthlyTotal, date]);
 
-  // Kitchen staff: auto from other days this week
+  // Kitchen staff auto from Employees page — Mon–Fri, current month onwards
+  const employees = useEmployees();
+  const staffMonthlyTotal = useMemo(
+    () => (employees ?? []).filter((e) => e.active).reduce((s, e) => s + e.monthlySalary, 0),
+    [employees],
+  );
+  const autoStaffFromEmployees = useMemo(() => {
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    if (staffMonthlyTotal <= 0 || date.slice(0, 7) < currentMonth) return null;
+    const dow = new Date(date + "T12:00:00").getDay();
+    if (dow === 0 || dow === 6) return null; // weekend — no staff cost
+    // Count working days in this month
+    const [y, m] = date.split("-").map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    let workDays = 0;
+    for (let d = 1; d <= lastDay; d++) { const day = new Date(y, m - 1, d).getDay(); if (day >= 1 && day <= 5) workDays++; }
+    return { value: Math.round((staffMonthlyTotal / workDays) * 100) / 100, monthlyTotal: staffMonthlyTotal };
+  }, [staffMonthlyTotal, date]);
+
+  // Kitchen staff: also check other days this week as fallback
   const weekStart = weekMonday(date);
   const weekEnd = (() => { const d = new Date(weekStart + "T12:00:00"); d.setDate(d.getDate() + 6); return d.toISOString().slice(0, 10); })();
   const weekData = useDayEntries(weekStart, weekEnd);
@@ -100,7 +119,8 @@ export function DailyEntry() {
       // No saved entry — pre-fill recurring fields from month/week
       const f = empty();
       if (autoUtilities) f.utilitiesRent = autoUtilities.value;
-      if (autoStaff) f.kitchenStaffCost = autoStaff.value;
+      if (autoStaffFromEmployees) f.kitchenStaffCost = autoStaffFromEmployees.value;
+      else if (autoStaff) f.kitchenStaffCost = autoStaff.value;
       setForm(f);
     }
     setDirty(false);
@@ -215,7 +235,12 @@ export function DailyEntry() {
                 disabled={!isManager} placeholder="0"
                 value={form.kitchenStaffCost > 0 ? String(form.kitchenStaffCost) : ""}
                 onChange={(e) => set("kitchenStaffCost", e.target.value)} />
-              {autoStaff && !dayData?.[date] && (
+              {autoStaffFromEmployees && !dayData?.[date] && (
+                <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
+                  Auto from Employees — {fmtEur(autoStaffFromEmployees.monthlyTotal)}/mo ÷ working days
+                </p>
+              )}
+              {!autoStaffFromEmployees && autoStaff && !dayData?.[date] && (
                 <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
                   Auto from this week ({autoStaff.from})
                 </p>
