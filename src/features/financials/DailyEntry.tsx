@@ -8,10 +8,10 @@ import { Save, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
 import { Field, useToast } from "@/components/overlay";
 import { useAuth, usePermissions } from "@/hooks/useAuth";
-import { useDayEntries, useCateringEvents } from "@/hooks/useLive";
+import { useDayEntries, useCateringEvents, useUtilityItems } from "@/hooks/useLive";
 import { data } from "@/lib/data";
 import { fmtEur, fmtPct, todayIso } from "@/lib/format";
-import { weekMonday, monthLabel } from "@/lib/kpi";
+import { weekMonday } from "@/lib/kpi";
 import type { DayEntry } from "@/types";
 
 const PACK_RATE = 0.03;
@@ -54,21 +54,24 @@ export function DailyEntry() {
   const [date, setDate] = useState(todayIso());
   const dayData = useDayEntries(date, date);
 
-  // Fetch full month to detect utilities/rent already entered
-  const monthFrom = date.slice(0, 7) + "-01";
-  const monthTo = (() => { const [y, m] = date.slice(0, 7).split("-").map(Number); return `${y}-${String(m).padStart(2,"0")}-${new Date(y, m, 0).getDate()}`; })();
-  const monthData = useDayEntries(monthFrom, monthTo);
+  // Utilities auto from Utilities page (monthly total prorated to daily)
+  const utilityItems = useUtilityItems();
+  const utilityMonthlyTotal = useMemo(
+    () => (utilityItems ?? []).reduce((s, i) => s + i.monthlyCharge, 0),
+    [utilityItems],
+  );
+  const autoUtilities = useMemo(() => {
+    if (utilityMonthlyTotal <= 0) return null;
+    const [y, m] = date.split("-").map(Number);
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const daily = Math.round((utilityMonthlyTotal / daysInMonth) * 100) / 100;
+    return { value: daily, monthlyTotal: utilityMonthlyTotal };
+  }, [utilityMonthlyTotal, date]);
 
-  // Fetch full week (Mon–Sun) to detect kitchen staff already entered
+  // Kitchen staff: auto from other days this week
   const weekStart = weekMonday(date);
   const weekEnd = (() => { const d = new Date(weekStart + "T12:00:00"); d.setDate(d.getDate() + 6); return d.toISOString().slice(0, 10); })();
   const weekData = useDayEntries(weekStart, weekEnd);
-
-  // Find auto values from month/week (excluding current day)
-  const autoUtilities = useMemo(() => {
-    const other = Object.entries(monthData ?? {}).find(([d, e]) => d !== date && e.utilitiesRent > 0);
-    return other ? { value: other[1].utilitiesRent, from: other[0] } : null;
-  }, [monthData, date]);
 
   const autoStaff = useMemo(() => {
     const other = Object.entries(weekData ?? {}).find(([d, e]) => d !== date && e.kitchenStaffCost > 0);
@@ -228,7 +231,7 @@ export function DailyEntry() {
                 onChange={(e) => set("utilitiesRent", e.target.value)} />
               {autoUtilities && !dayData?.[date] && (
                 <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
-                  Auto from {monthLabel(date.slice(0, 7), "long")} ({autoUtilities.from})
+                  Auto from Utilities page — {fmtEur(autoUtilities.monthlyTotal)}/mo ÷ {new Date(date.slice(0,7)+"-01T12:00:00").toLocaleDateString("en-GB",{month:"short"})}
                 </p>
               )}
             </div>

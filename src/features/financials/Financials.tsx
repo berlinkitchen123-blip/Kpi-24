@@ -4,27 +4,54 @@
  */
 import { useMemo, useState } from "react";
 import { Card } from "@/components/ui";
-import { useDayEntries, useCateringEvents } from "@/hooks/useLive";
+import { useDayEntries, useCateringEvents, useUtilityItems } from "@/hooks/useLive";
 import { cn, fmtEur, fmtPct } from "@/lib/format";
-import { weekLabel, weekMonday } from "@/lib/kpi";
+import { weekMonday } from "@/lib/kpi";
 import type { CateringEvent, DayEntry } from "@/types";
 
 type Period = "weekly" | "monthly" | "yearly";
 const PACK_RATE = 0.03;
 const v = (n: number | undefined) => n ?? 0;
 
-// Sum DayEntry objects + overlay catering events for the same date range
-function sumDays(days: DayEntry[], catEvents: CateringEvent[]) {
+/**
+ * Sum DayEntry objects for a date range.
+ * - Catering figures overridden from CateringEvents if available.
+ * - utilitiesRent: if no manual entry, use utilityMonthlyTotal prorated
+ *   by the number of days in the column vs total days in its month.
+ */
+function sumDays(
+  days: DayEntry[],
+  catEvents: CateringEvent[],
+  utilityMonthlyTotal: number,
+  from: string,
+  to: string,
+) {
   const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, waste: 0, totalDelivery: 0, logisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0 };
   days.forEach((d) => { for (const k in s) (s as Record<string, number>)[k] += v((d as unknown as Record<string, number>)[k]); });
-  // Override catering revenue/fc with Catering Log totals if available
+
+  // Catering overrides
   const catRev = catEvents.reduce((acc, e) => acc + e.netRevenue, 0);
-  const catFC = catEvents.reduce((acc, e) => acc + e.foodCost, 0);
+  const catFC  = catEvents.reduce((acc, e) => acc + e.foodCost, 0);
   const catDel = catEvents.reduce((acc, e) => acc + e.deliveryCost, 0);
   if (catRev > 0) s.cateringRevenue = catRev;
-  if (catFC > 0) s.cateringFoodCost = catFC;
+  if (catFC  > 0) s.cateringFoodCost = catFC;
   if (catDel > 0 && s.totalDelivery === 0) s.totalDelivery = catDel;
+
+  // Utilities auto from Utilities page — prorate by days in column
+  if (utilityMonthlyTotal > 0 && s.utilitiesRent === 0) {
+    const colDays = daysBetween(from, to);
+    // Determine which month's day-count to use (use the month of `from`)
+    const [y, mo] = from.split("-").map(Number);
+    const daysInMonth = new Date(y, mo, 0).getDate();
+    s.utilitiesRent = Math.round((utilityMonthlyTotal / daysInMonth) * colDays * 100) / 100;
+  }
+
   return s;
+}
+
+function daysBetween(from: string, to: string): number {
+  const a = new Date(from + "T12:00:00"), b = new Date(to + "T12:00:00");
+  return Math.round((b.getTime() - a.getTime()) / 86400000) + 1;
 }
 
 function pl(s: ReturnType<typeof sumDays>) {
@@ -152,6 +179,11 @@ export function Financials() {
   const rangeFrom = cols[0]?.from ?? today;
   const rangeTo = cols[cols.length - 1]?.to ?? today;
   const dayData = useDayEntries(rangeFrom, rangeTo);
+  const utilityItems = useUtilityItems();
+  const utilityMonthlyTotal = useMemo(
+    () => (utilityItems ?? []).reduce((s, i) => s + i.monthlyCharge, 0),
+    [utilityItems],
+  );
 
   // Fetch catering events for the same range
   const cateringMonths = useMemo(() => {
@@ -170,16 +202,16 @@ export function Financials() {
     return cols.map(({ from, to }) => {
       const days = Object.values(dayData).filter((d) => d.id >= from && d.id <= to);
       const cats = (cateringEvents ?? []).filter((e) => e.date >= from && e.date <= to);
-      return pl(sumDays(days, cats));
+      return pl(sumDays(days, cats, utilityMonthlyTotal, from, to));
     });
-  }, [cols, dayData, cateringEvents]);
+  }, [cols, dayData, cateringEvents, utilityMonthlyTotal]);
 
   // Total column
   const total = useMemo(() => {
     const allDays = Object.values(dayData ?? {}).filter((d) => d.id >= rangeFrom && d.id <= rangeTo);
     const allCats = (cateringEvents ?? []).filter((e) => e.date >= rangeFrom && e.date <= rangeTo);
-    return pl(sumDays(allDays, allCats));
-  }, [dayData, cateringEvents, rangeFrom, rangeTo]);
+    return pl(sumDays(allDays, allCats, utilityMonthlyTotal, rangeFrom, rangeTo));
+  }, [dayData, cateringEvents, utilityMonthlyTotal, rangeFrom, rangeTo]);
 
   return (
     <div className="mx-auto max-w-full space-y-4">
