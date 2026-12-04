@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { PlusCircle, Pencil, Trash2, Loader2 } from "lucide-react";
+import { PlusCircle, Pencil, Trash2, Loader2, Copy, Check } from "lucide-react";
 import { Badge, Button, Card, Input } from "@/components/ui";
 import { Field, useToast } from "@/components/overlay";
 import { MonthPicker } from "@/components/MonthPicker";
@@ -18,6 +18,63 @@ function blank(): Omit<CateringEvent, "id" | "createdAt" | "enteredBy" | "entere
 
 const p = (s: string) => parseFloat(String(s).replace(",", ".")) || 0;
 const pct = (a: number, b: number) => b > 0 ? `${((a / b) * 100).toFixed(1)} %` : "–";
+
+function buildTeamsReport(date: string, events: CateringEvent[]): string {
+  const dateLabel = new Date(date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  const lines: string[] = [];
+
+  lines.push(`📋 CATERING REPORT — ${dateLabel} | Remscheid`);
+  lines.push("─".repeat(48));
+  lines.push("");
+
+  events.forEach((e, i) => {
+    const totalCost = e.foodCost + e.packaging + e.deliveryCost + e.serviceStaff;
+    const margin = e.netRevenue - totalCost;
+    const fcPct = e.netRevenue > 0 ? (e.foodCost / e.netRevenue) * 100 : 0;
+    const marginPct = e.netRevenue > 0 ? (margin / e.netRevenue) * 100 : 0;
+    const fcStatus = fcPct > 32 ? "⚠️ OVER TARGET" : "✅";
+
+    lines.push(`EVENT ${i + 1} — ${e.client} · ${e.cateringType} · ${e.guests} pax`);
+    lines.push(`  Revenue:          ${fmtEur(e.netRevenue)}`);
+    lines.push(`  Food cost:        ${fmtEur(e.foodCost)}  →  ${fcPct.toFixed(1)}%  ${fcStatus}`);
+    if (e.packaging > 0) lines.push(`  Packaging:        ${fmtEur(e.packaging)}`);
+    if (e.deliveryCost > 0) lines.push(`  Delivery:         ${fmtEur(e.deliveryCost)}`);
+    if (e.serviceStaff > 0) lines.push(`  Service staff:    ${fmtEur(e.serviceStaff)}`);
+    lines.push(`  Margin:           ${fmtEur(margin)}  (${marginPct.toFixed(1)}%)`);
+    if (e.note) lines.push(`  Note:             ${e.note}`);
+    lines.push("");
+  });
+
+  // Day totals
+  if (events.length > 1) {
+    const totalPax = events.reduce((s, e) => s + e.guests, 0);
+    const totalRev = events.reduce((s, e) => s + e.netRevenue, 0);
+    const totalFC = events.reduce((s, e) => s + e.foodCost, 0);
+    const totalCost = events.reduce((s, e) => s + e.foodCost + e.packaging + e.deliveryCost + e.serviceStaff, 0);
+    const totalMargin = totalRev - totalCost;
+    const totalFcPct = totalRev > 0 ? (totalFC / totalRev) * 100 : 0;
+    const totalMarginPct = totalRev > 0 ? (totalMargin / totalRev) * 100 : 0;
+
+    lines.push("─".repeat(48));
+    lines.push(`DAY TOTAL  (${events.length} events · ${totalPax} pax)`);
+    lines.push(`  Total revenue:    ${fmtEur(totalRev)}`);
+    lines.push(`  Total food cost:  ${fmtEur(totalFC)}  →  ${totalFcPct.toFixed(1)}%  ${totalFcPct > 32 ? "⚠️" : "✅"}`);
+    lines.push(`  Total margin:     ${fmtEur(totalMargin)}  (${totalMarginPct.toFixed(1)}%)`);
+    lines.push("");
+  }
+
+  // Notes for next time
+  lines.push("─".repeat(48));
+  lines.push("📌 NOTES FOR NEXT TIME:");
+  events.forEach((e) => {
+    const fcPct = e.netRevenue > 0 ? (e.foodCost / e.netRevenue) * 100 : 0;
+    const revPerPax = e.guests > 0 ? e.netRevenue / e.guests : 0;
+    const status = fcPct > 32 ? `⚠️ food cost too high (${fcPct.toFixed(1)}%) — review recipes/portions` : `✅ food cost OK (${fcPct.toFixed(1)}%)`;
+    lines.push(`  ${e.client} ${e.cateringType} (${e.guests}pax): ${status} · €${revPerPax.toFixed(0)}/pax revenue`);
+  });
+
+  return lines.join("\n");
+}
 const tone = (fc: number, rev: number): "green" | "amber" | "neutral" => {
   if (!rev) return "neutral";
   const r = fc / rev;
@@ -34,6 +91,22 @@ export function Catering() {
   const events = useCateringEvents(months);
 
   const [showForm, setShowForm] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const copyReport = async (date: string, dayEvents: CateringEvent[]) => {
+    const text = buildTeamsReport(date, dayEvents);
+    await navigator.clipboard.writeText(text);
+    setCopied(date);
+    toast("Copied! Paste in Teams.");
+    setTimeout(() => setCopied(null), 2500);
+  };
+
+  // Group events by date for copy buttons
+  const eventsByDate = useMemo(() => {
+    const map: Record<string, CateringEvent[]> = {};
+    (events ?? []).forEach((e) => { if (!map[e.date]) map[e.date] = []; map[e.date].push(e); });
+    return map;
+  }, [events]);
   const [editing, setEditing] = useState<CateringEvent | null>(null);
   const [form, setForm] = useState(blank());
   const [saving, setSaving] = useState(false);
@@ -202,13 +275,30 @@ export function Catering() {
               ) : events.length === 0 ? (
                 <tr><td colSpan={11} className="px-4 py-6 text-center text-muted">No events this month.</td></tr>
               ) : (
-                events.map((e) => {
+                events.map((e, idx) => {
                   const totalC = e.foodCost + e.packaging + e.deliveryCost + e.serviceStaff;
                   const margin = e.netRevenue - totalC;
                   const fcTone = tone(e.foodCost, e.netRevenue);
+                  const isFirstOfDay = idx === 0 || events[idx - 1].date !== e.date;
+                  const dayEvents = eventsByDate[e.date] ?? [];
                   return (
                     <tr key={e.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-2.5 whitespace-nowrap">{fmtDate(e.date)}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span>{fmtDate(e.date)}</span>
+                          {isFirstOfDay && (
+                            <button
+                              title="Copy day report for Teams"
+                              onClick={() => copyReport(e.date, dayEvents)}
+                              className="rounded p-0.5 text-muted hover:text-brand hover:bg-brand-soft transition-colors"
+                            >
+                              {copied === e.date
+                                ? <Check className="h-3.5 w-3.5 text-good" />
+                                : <Copy className="h-3.5 w-3.5" />}
+                            </button>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-3 py-2.5 font-medium">
                         {e.client}
                         {e.note && <span className="ml-1 text-xs text-muted">· {e.note}</span>}
