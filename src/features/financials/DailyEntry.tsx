@@ -3,7 +3,7 @@
  * Saves to Firestore as dayEntries/{YYYY-MM-DD}.
  * Data flows to Financials RS (weekly/monthly/yearly view).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Save, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
 import { Field, useToast } from "@/components/overlay";
@@ -11,6 +11,7 @@ import { useAuth, usePermissions } from "@/hooks/useAuth";
 import { useDayEntries, useCateringEvents } from "@/hooks/useLive";
 import { data } from "@/lib/data";
 import { fmtEur, fmtPct, todayIso } from "@/lib/format";
+import { weekMonday, monthLabel } from "@/lib/kpi";
 import type { DayEntry } from "@/types";
 
 const PACK_RATE = 0.03;
@@ -52,6 +53,28 @@ export function DailyEntry() {
 
   const [date, setDate] = useState(todayIso());
   const dayData = useDayEntries(date, date);
+
+  // Fetch full month to detect utilities/rent already entered
+  const monthFrom = date.slice(0, 7) + "-01";
+  const monthTo = (() => { const [y, m] = date.slice(0, 7).split("-").map(Number); return `${y}-${String(m).padStart(2,"0")}-${new Date(y, m, 0).getDate()}`; })();
+  const monthData = useDayEntries(monthFrom, monthTo);
+
+  // Fetch full week (Mon–Sun) to detect kitchen staff already entered
+  const weekStart = weekMonday(date);
+  const weekEnd = (() => { const d = new Date(weekStart + "T12:00:00"); d.setDate(d.getDate() + 6); return d.toISOString().slice(0, 10); })();
+  const weekData = useDayEntries(weekStart, weekEnd);
+
+  // Find auto values from month/week (excluding current day)
+  const autoUtilities = useMemo(() => {
+    const other = Object.entries(monthData ?? {}).find(([d, e]) => d !== date && e.utilitiesRent > 0);
+    return other ? { value: other[1].utilitiesRent, from: other[0] } : null;
+  }, [monthData, date]);
+
+  const autoStaff = useMemo(() => {
+    const other = Object.entries(weekData ?? {}).find(([d, e]) => d !== date && e.kitchenStaffCost > 0);
+    return other ? { value: other[1].kitchenStaffCost, from: other[0] } : null;
+  }, [weekData, date]);
+
   // Auto-fetch catering data for this day from Catering Log
   const catMonth = date.slice(0, 7);
   const cateringEvents = useCateringEvents([catMonth]);
@@ -67,9 +90,17 @@ export function DailyEntry() {
 
   useEffect(() => {
     const saved = dayData?.[date];
-    setForm(saved ? { lunchRevenue: saved.lunchRevenue, cateringRevenue: saved.cateringRevenue, otherRevenue: saved.otherRevenue, lunchFoodCost: saved.lunchFoodCost, cateringFoodCost: saved.cateringFoodCost, waste: saved.waste, totalDelivery: saved.totalDelivery, logisticsCost: saved.logisticsCost, kitchenStaffCost: saved.kitchenStaffCost, utilitiesRent: saved.utilitiesRent, marketingCost: saved.marketingCost, lunchMeals: saved.lunchMeals } : empty());
+    if (saved) {
+      setForm({ lunchRevenue: saved.lunchRevenue, cateringRevenue: saved.cateringRevenue, otherRevenue: saved.otherRevenue, lunchFoodCost: saved.lunchFoodCost, cateringFoodCost: saved.cateringFoodCost, waste: saved.waste, totalDelivery: saved.totalDelivery, logisticsCost: saved.logisticsCost, kitchenStaffCost: saved.kitchenStaffCost, utilitiesRent: saved.utilitiesRent, marketingCost: saved.marketingCost, lunchMeals: saved.lunchMeals });
+    } else {
+      // No saved entry — pre-fill recurring fields from month/week
+      const f = empty();
+      if (autoUtilities) f.utilitiesRent = autoUtilities.value;
+      if (autoStaff) f.kitchenStaffCost = autoStaff.value;
+      setForm(f);
+    }
     setDirty(false);
-  }, [date, JSON.stringify(dayData)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [date, JSON.stringify(dayData), JSON.stringify(autoUtilities), JSON.stringify(autoStaff)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (k: keyof Form, val: string) => { setForm((f) => ({ ...f, [k]: p(val) })); setDirty(true); };
 
@@ -172,8 +203,37 @@ export function DailyEntry() {
         <div className="grid gap-3 sm:grid-cols-2">
           {F("totalDelivery", "Total Delivery (€)", "(lunch + catering)")}
           {F("logisticsCost", "Other Logistics (€)")}
-          {F("kitchenStaffCost", "Kitchen staff (€)")}
-          {F("utilitiesRent", "Utilities & rent (€)")}
+
+          {/* Kitchen staff — weekly auto */}
+          <Field label="Kitchen staff (€)">
+            <div className="space-y-1">
+              <Input className="bg-yellow-50 border-yellow-300 focus:border-brand" inputMode="decimal"
+                disabled={!isManager} placeholder="0"
+                value={form.kitchenStaffCost > 0 ? String(form.kitchenStaffCost) : ""}
+                onChange={(e) => set("kitchenStaffCost", e.target.value)} />
+              {autoStaff && !dayData?.[date] && (
+                <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
+                  Auto from this week ({autoStaff.from})
+                </p>
+              )}
+            </div>
+          </Field>
+
+          {/* Utilities — monthly auto */}
+          <Field label="Utilities & rent (€)">
+            <div className="space-y-1">
+              <Input className="bg-yellow-50 border-yellow-300 focus:border-brand" inputMode="decimal"
+                disabled={!isManager} placeholder="0"
+                value={form.utilitiesRent > 0 ? String(form.utilitiesRent) : ""}
+                onChange={(e) => set("utilitiesRent", e.target.value)} />
+              {autoUtilities && !dayData?.[date] && (
+                <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
+                  Auto from {monthLabel(date.slice(0, 7), "long")} ({autoUtilities.from})
+                </p>
+              )}
+            </div>
+          </Field>
+
           {F("marketingCost", "Marketing (€)")}
         </div>
         <div className="bg-slate-100 rounded-lg px-3 py-2 text-sm space-y-1">
