@@ -42,11 +42,11 @@ const revenue: Record<string, Revenue> = {};
 const meterReadings: Record<string, MeterReading> = {};
 
 const weekEntries: Record<string, WeekEntry> = {
-  "2026-11-03": { id: "2026-11-03", lunchRevenue: 268, lunchFoodCost: 32, waste: 0, lunchDeliveryCost: 60, kitchenStaffCost: 2500, utilitiesRent: 1000, lunchMeals: 37, marketingCost: 0, otherRevenue: 0, updatedAt: ago(700) },
-  "2026-11-10": { id: "2026-11-10", lunchRevenue: 105, lunchFoodCost: 76, waste: 0, lunchDeliveryCost: 120, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 16, marketingCost: 0, otherRevenue: 0, updatedAt: ago(650) },
-  "2026-11-17": { id: "2026-11-17", lunchRevenue: 819, lunchFoodCost: 274, waste: 0, lunchDeliveryCost: 300, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 88, marketingCost: 0, otherRevenue: 0, updatedAt: ago(600) },
-  "2026-11-24": { id: "2026-11-24", lunchRevenue: 179, lunchFoodCost: 1365, waste: 0, lunchDeliveryCost: 80, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 18, marketingCost: 0, otherRevenue: 0, updatedAt: ago(550) },
-  "2026-12-01": { id: "2026-12-01", lunchRevenue: 904, lunchFoodCost: 280, waste: 0, lunchDeliveryCost: 280, kitchenStaffCost: 2500, utilitiesRent: 1020, lunchMeals: 84, marketingCost: 0, otherRevenue: 0, updatedAt: ago(100) },
+  "2026-11-03": { id: "2026-11-03", lunchRevenue: 268, cateringRevenue: 1869, otherRevenue: 0, lunchFoodCost: 32, cateringFoodCost: 453.37, waste: 0, totalDelivery: 600, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 1000, lunchMeals: 37, marketingCost: 0, updatedAt: ago(700) },
+  "2026-11-10": { id: "2026-11-10", lunchRevenue: 105, cateringRevenue: 1492, otherRevenue: 0, lunchFoodCost: 76, cateringFoodCost: 496.24, waste: 0, totalDelivery: 510, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 16, marketingCost: 0, updatedAt: ago(650) },
+  "2026-11-17": { id: "2026-11-17", lunchRevenue: 819, cateringRevenue: 4475, otherRevenue: 0, lunchFoodCost: 274, cateringFoodCost: 1321.1, waste: 0, totalDelivery: 1240, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 88, marketingCost: 0, updatedAt: ago(600) },
+  "2026-11-24": { id: "2026-11-24", lunchRevenue: 179, cateringRevenue: 4374.5, otherRevenue: 0, lunchFoodCost: 1365, cateringFoodCost: 1983, waste: 0, totalDelivery: 480, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 18, marketingCost: 0, updatedAt: ago(550) },
+  "2026-12-01": { id: "2026-12-01", lunchRevenue: 904, cateringRevenue: 2046.5, otherRevenue: 0, lunchFoodCost: 280, cateringFoodCost: 595, waste: 0, totalDelivery: 580, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 1020, lunchMeals: 84, marketingCost: 0, updatedAt: ago(100) },
 };
 
 let cateringEvents: CateringEvent[] = [

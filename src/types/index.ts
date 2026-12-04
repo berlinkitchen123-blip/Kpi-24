@@ -122,15 +122,22 @@ export interface Employee {
 /** cities/{cityId}/weekEntries/{YYYY-MM-DD} — Monday date as ID */
 export interface WeekEntry {
   id: string;             // YYYY-MM-DD (Monday)
+  // ---- REVENUE ----
   lunchRevenue: number;
+  cateringRevenue: number;
+  otherRevenue: number;
+  // ---- COST OF GOODS ----
   lunchFoodCost: number;
+  cateringFoodCost: number;
   waste: number;
-  lunchDeliveryCost: number;
+  // ---- OPERATIONAL ----
+  totalDelivery: number;      // lunch + catering delivery combined
+  logisticsCost: number;      // other logistics (tolls, repairs, etc.)
   kitchenStaffCost: number;
   utilitiesRent: number;
-  lunchMeals: number;
   marketingCost: number;
-  otherRevenue: number;
+  // ---- KPIs ----
+  lunchMeals: number;
   updatedAt: string;
 }
 

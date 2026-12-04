@@ -1,290 +1,176 @@
 /**
- * Financials RS — Weekly P&L, matches the Numbers_Remscheid.xlsx "Financials RS" tab.
- *
- * Yellow rows = Harsh fills in manually.
- * Green rows  = auto-calculated from Catering Log.
- * Gray rows   = formula (calculated here in JS).
+ * Financials RS — Weekly P&L, matches Numbers_Remscheid.xlsx "Financials RS" tab.
+ * Data is entered in the Weekly Entry form and auto-displayed here.
  */
-import { useEffect, useMemo, useState } from "react";
-import { Save, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
-import { Button, Card, Input } from "@/components/ui";
-import { useToast } from "@/components/overlay";
-import { useAuth, usePermissions } from "@/hooks/useAuth";
-import { useCateringEvents, useWeekEntries } from "@/hooks/useLive";
-import { data } from "@/lib/data";
+import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Button, Card } from "@/components/ui";
+import { useWeekEntries } from "@/hooks/useLive";
 import { cn, fmtEur, fmtPct } from "@/lib/format";
 import { lastMondays, weekLabel } from "@/lib/kpi";
-import type { CateringEvent, WeekEntry } from "@/types";
+import type { WeekEntry } from "@/types";
 
-const WEEKS_SHOWN = 6;
-const PACK_RATE = 0.03; // Payment & packaging = 3% of revenue
+const PACK_RATE = 0.03;
+const WEEKS = 6;
+const v = (n: number | undefined) => n ?? 0;
 
-// ---- Helpers ----------------------------------------------------------------
-const p = (v: unknown) => typeof v === "number" ? v : (parseFloat(String(v).replace(",", ".")) || 0);
-const fmt = (n: number) => n === 0 ? "–" : fmtEur(n);
-
-function cateringForWeek(events: CateringEvent[], monday: string) {
-  const friday = new Date(monday + "T12:00:00"); friday.setDate(friday.getDate() + 6);
-  const fri = friday.toISOString().slice(0, 10);
-  const week = events.filter((e) => e.date >= monday && e.date <= fri);
+function calcPL(w: Partial<WeekEntry>) {
+  const lunchRev = v(w.lunchRevenue), catRev = v(w.cateringRevenue), otherRev = v(w.otherRevenue);
+  const totalRev = lunchRev + catRev + otherRev;
+  const lunchFC = v(w.lunchFoodCost), catFC = v(w.cateringFoodCost), waste = v(w.waste);
+  const totalCOGS = lunchFC + catFC + waste;
+  const grossMargin = totalRev - totalCOGS;
+  const delivery = v(w.totalDelivery), logistics = v(w.logisticsCost);
+  const packPay = totalRev * PACK_RATE;
+  const cm1 = grossMargin - delivery - logistics - packPay;
+  const staff = v(w.kitchenStaffCost), util = v(w.utilitiesRent);
+  const cm2 = cm1 - staff - util;
+  const meals = v(w.lunchMeals);
   return {
-    revenue: week.reduce((s, e) => s + e.netRevenue, 0),
-    foodCost: week.reduce((s, e) => s + e.foodCost, 0),
-    delivery: week.reduce((s, e) => s + e.deliveryCost, 0),
-    packaging: week.reduce((s, e) => s + e.packaging + e.serviceStaff, 0),
-    events: week.length,
+    lunchRev, catRev, otherRev, totalRev,
+    lunchFC, catFC, waste, totalCOGS,
+    foodCostPct: totalRev > 0 ? totalCOGS / totalRev : null,
+    grossMargin, grossMarginPct: totalRev > 0 ? grossMargin / totalRev : null,
+    delivery, logistics, deliveryPct: totalRev > 0 ? (delivery + logistics) / totalRev : null,
+    packPay, packPct: totalRev > 0 ? packPay / totalRev : null,
+    cm1, cm1Pct: totalRev > 0 ? cm1 / totalRev : null,
+    staff, staffPct: totalRev > 0 ? staff / totalRev : null,
+    util, cm2, cm2Pct: totalRev > 0 ? cm2 / totalRev : null,
+    meals, revPerMeal: meals > 0 ? totalRev / meals : null,
+    marketing: v(w.marketingCost),
   };
 }
 
-function calcWeek(w: Partial<WeekEntry>, cat: ReturnType<typeof cateringForWeek>) {
-  const lr = p(w.lunchRevenue), cr = cat.revenue, or = p(w.otherRevenue);
-  const totalRev = lr + cr + or;
-  const lfc = p(w.lunchFoodCost), cfc = cat.foodCost, waste = p(w.waste);
-  const totalCOGS = lfc + cfc + waste;
-  const grossMargin = totalRev - totalCOGS;
-  const ld = p(w.lunchDeliveryCost), cd = cat.delivery;
-  const totalDelivery = ld + cd;
-  const packPay = totalRev * PACK_RATE;
-  const catPackStaff = cat.packaging;
-  const cm1 = grossMargin - totalDelivery - packPay - catPackStaff;
-  const staff = p(w.kitchenStaffCost), util = p(w.utilitiesRent);
-  const cm2 = cm1 - staff - util;
-  const meals = p(w.lunchMeals);
-  return { totalRev, totalCOGS, grossMargin, totalDelivery, packPay, catPackStaff, cm1, staff, util, cm2, meals, cr, lr, or, lfc, cfc, waste, ld, cd };
-}
+type Calc = ReturnType<typeof calcPL>;
 
-// ---- Row definitions --------------------------------------------------------
-interface RowDef { label: string; kind: "section" | "manual" | "auto" | "calc" | "pct" | "kpi"; key?: keyof WeekEntry; calcKey?: string; }
+const eur = (n: number) => n !== 0 ? fmtEur(n) : "–";
+const pct = (n: number | null) => n !== null ? fmtPct(n * 100) : "–";
 
-const ROWS: RowDef[] = [
+type RowKind = "section" | "value" | "pct" | "divider";
+interface Row { label: string; kind: RowKind; get?: (c: Calc) => number | null; warn?: (c: Calc) => boolean; bold?: boolean; color?: "brand" | "good" | "bad" | "warn"; sub?: boolean; }
+
+const ROWS: Row[] = [
   { label: "REVENUE", kind: "section" },
-  { label: "Daily Lunch revenue (net)", kind: "manual", key: "lunchRevenue" },
-  { label: "Catering revenue (net)", kind: "auto", calcKey: "cr" },
-  { label: "Other revenue", kind: "manual", key: "otherRevenue" },
-  { label: "Total Revenue", kind: "calc", calcKey: "totalRev" },
+  { label: "Daily Lunch revenue", kind: "value", get: (c) => c.lunchRev },
+  { label: "Catering revenue", kind: "value", get: (c) => c.catRev },
+  { label: "Other revenue", kind: "value", get: (c) => c.otherRev },
+  { label: "Total Revenue", kind: "value", get: (c) => c.totalRev, bold: true, color: "brand" },
   { label: "COST OF GOODS", kind: "section" },
-  { label: "Daily Lunch food cost", kind: "manual", key: "lunchFoodCost" },
-  { label: "Catering food cost", kind: "auto", calcKey: "cfc" },
-  { label: "Waste", kind: "manual", key: "waste" },
-  { label: "Total COGS", kind: "calc", calcKey: "totalCOGS" },
-  { label: "Food cost %", kind: "pct", calcKey: "foodCostPct" },
-  { label: "Gross Margin", kind: "calc", calcKey: "grossMargin" },
-  { label: "Gross Margin %", kind: "pct", calcKey: "grossMarginPct" },
-  { label: "DELIVERY", kind: "section" },
-  { label: "Delivery – Daily Lunch", kind: "manual", key: "lunchDeliveryCost" },
-  { label: "Delivery – Catering", kind: "auto", calcKey: "cd" },
-  { label: "Total Delivery", kind: "calc", calcKey: "totalDelivery" },
-  { label: "Delivery %", kind: "pct", calcKey: "deliveryPct" },
-  { label: "Payment & Packaging (3%)", kind: "calc", calcKey: "packPay" },
-  { label: "Catering packaging & staff", kind: "auto", calcKey: "catPackStaff" },
-  { label: "CM1", kind: "calc", calcKey: "cm1" },
-  { label: "CM1 %", kind: "pct", calcKey: "cm1Pct" },
+  { label: "Daily Lunch food cost", kind: "value", get: (c) => c.lunchFC },
+  { label: "Catering food cost", kind: "value", get: (c) => c.catFC },
+  { label: "Waste", kind: "value", get: (c) => c.waste },
+  { label: "Total COGS", kind: "value", get: (c) => c.totalCOGS, bold: true },
+  { label: "   Food cost % of revenue", kind: "pct", get: (c) => c.foodCostPct, warn: (c) => (c.foodCostPct ?? 0) > 0.32, sub: true },
+  { label: "Gross Margin", kind: "value", get: (c) => c.grossMargin, bold: true },
+  { label: "   Gross Margin %", kind: "pct", get: (c) => c.grossMarginPct, sub: true },
+  { label: "DELIVERY & LOGISTICS", kind: "section" },
+  { label: "Total Delivery cost", kind: "value", get: (c) => c.delivery },
+  { label: "Other Logistics", kind: "value", get: (c) => c.logistics },
+  { label: "   Delivery % of revenue", kind: "pct", get: (c) => c.deliveryPct, sub: true },
+  { label: "Payment & Packaging (3%)", kind: "value", get: (c) => c.packPay, sub: true },
+  { label: "CM1 (after delivery)", kind: "value", get: (c) => c.cm1, bold: true, warn: (c) => c.cm1 < 0 },
+  { label: "   CM1 %", kind: "pct", get: (c) => c.cm1Pct, sub: true },
   { label: "FIXED COSTS", kind: "section" },
-  { label: "Kitchen staff cost", kind: "manual", key: "kitchenStaffCost" },
-  { label: "Utilities & rent / leasing", kind: "manual", key: "utilitiesRent" },
-  { label: "CM2 (Operating result)", kind: "calc", calcKey: "cm2" },
-  { label: "CM2 %", kind: "pct", calcKey: "cm2Pct" },
+  { label: "Kitchen staff cost", kind: "value", get: (c) => c.staff },
+  { label: "   Staff % of revenue", kind: "pct", get: (c) => c.staffPct, sub: true },
+  { label: "Utilities & rent / leasing", kind: "value", get: (c) => c.util },
+  { label: "CM2 (Operating result)", kind: "value", get: (c) => c.cm2, bold: true, color: "dynamic" as unknown as "brand" },
+  { label: "   CM2 %", kind: "pct", get: (c) => c.cm2Pct, sub: true },
   { label: "KPIS", kind: "section" },
-  { label: "Lunch meals delivered", kind: "manual", key: "lunchMeals" },
-  { label: "Revenue / lunch meal", kind: "pct", calcKey: "revPerMeal" },
-  { label: "Catering events", kind: "auto", calcKey: "catEvents" },
-  { label: "Marketing cost", kind: "manual", key: "marketingCost" },
+  { label: "Lunch meals delivered", kind: "value", get: (c) => c.meals },
+  { label: "   Revenue per meal", kind: "pct", get: (c) => c.revPerMeal, sub: true },
+  { label: "Marketing cost", kind: "value", get: (c) => c.marketing },
 ];
 
-// ---- Component --------------------------------------------------------------
 export function Financials() {
-  const { cityId } = useAuth();
-  const { isManager } = usePermissions();
-  const toast = useToast();
-
-  // Current window: last WEEKS_SHOWN mondays
-  const [offset, setOffset] = useState(0); // 0 = current, positive = further back
+  const [offset, setOffset] = useState(0);
   const mondays = useMemo(() => {
-    const all = lastMondays(WEEKS_SHOWN + offset);
-    return all.slice(offset > 0 ? Math.min(offset, all.length - WEEKS_SHOWN) : 0, (offset > 0 ? Math.min(offset, all.length - WEEKS_SHOWN) : 0) + WEEKS_SHOWN);
+    const all = lastMondays(WEEKS + offset);
+    return all.slice(0, WEEKS);
   }, [offset]);
 
   const weekData = useWeekEntries(mondays);
-
-  // For catering events, fetch 2 months around the window
-  const cateringMonths = useMemo(() => {
-    const months = new Set(mondays.map((m) => m.slice(0, 7)));
-    // also include the month before the first monday's month
-    const first = mondays[0].slice(0, 7);
-    const [y, mo] = first.split("-").map(Number);
-    const prev = new Date(y, mo - 2, 1);
-    months.add(`${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`);
-    return [...months];
-  }, [mondays]);
-
-  const cateringEvents = useCateringEvents(cateringMonths);
-
-  // Forms: one per monday
-  type FormMap = Record<string, Partial<WeekEntry>>;
-  const [forms, setForms] = useState<FormMap>({});
-  const [saving, setSaving] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!weekData) return;
-    setForms((prev) => {
-      const next: FormMap = { ...prev };
-      mondays.forEach((m) => {
-        if (!next[m] && weekData[m]) next[m] = { ...weekData[m] };
-        else if (!next[m]) next[m] = {};
-      });
-      return next;
-    });
-  }, [JSON.stringify(weekData), mondays.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const setField = (monday: string, key: keyof WeekEntry, val: string) =>
-    setForms((f) => ({ ...f, [monday]: { ...(f[monday] ?? {}), [key]: val } }));
-
-  const saveWeek = async (monday: string) => {
-    if (!cityId) return;
-    const f = forms[monday] ?? {};
-    setSaving(monday);
-    await data.setWeekEntry(cityId, monday, {
-      lunchRevenue: p(f.lunchRevenue), lunchFoodCost: p(f.lunchFoodCost), waste: p(f.waste),
-      lunchDeliveryCost: p(f.lunchDeliveryCost), kitchenStaffCost: p(f.kitchenStaffCost),
-      utilitiesRent: p(f.utilitiesRent), lunchMeals: p(f.lunchMeals), marketingCost: p(f.marketingCost),
-      otherRevenue: p(f.otherRevenue),
-    });
-    setSaving(null);
-    toast(`W${monday} saved`);
-  };
-
-  // Pre-compute calculated values per week
   const calcs = useMemo(() => {
-    const out: Record<string, Record<string, number>> = {};
-    mondays.forEach((monday) => {
-      const f = forms[monday] ?? weekData?.[monday] ?? {};
-      const cat = cateringForWeek(cateringEvents ?? [], monday);
-      const c = calcWeek(f, cat);
-      out[monday] = {
-        cr: c.cr, cfc: c.cfc, cd: c.cd, catPackStaff: c.catPackStaff,
-        totalRev: c.totalRev, totalCOGS: c.totalCOGS,
-        foodCostPct: c.totalRev > 0 ? c.totalCOGS / c.totalRev : 0,
-        grossMargin: c.grossMargin,
-        grossMarginPct: c.totalRev > 0 ? c.grossMargin / c.totalRev : 0,
-        totalDelivery: c.totalDelivery,
-        deliveryPct: c.totalRev > 0 ? c.totalDelivery / c.totalRev : 0,
-        packPay: c.packPay,
-        cm1: c.cm1, cm1Pct: c.totalRev > 0 ? c.cm1 / c.totalRev : 0,
-        cm2: c.cm2, cm2Pct: c.totalRev > 0 ? c.cm2 / c.totalRev : 0,
-        revPerMeal: p(f.lunchMeals) > 0 ? c.totalRev / p(f.lunchMeals) : 0,
-        catEvents: cateringForWeek(cateringEvents ?? [], monday).events,
-      };
-    });
+    const out: Record<string, Calc> = {};
+    mondays.forEach((m) => { out[m] = calcPL(weekData?.[m] ?? {}); });
     return out;
-  }, [forms, weekData, cateringEvents, mondays]);
-
-  const colClass = "min-w-[120px] text-right";
+  }, [mondays, weekData]);
 
   return (
     <div className="mx-auto max-w-full space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-xl font-semibold">Financials — Weekly P&amp;L</h1>
+        <h1 className="mr-auto text-xl font-semibold">Financials RS</h1>
+        <p className="text-xs text-muted mr-2">Data entered in <strong>Weekly Entry</strong> tab</p>
         <div className="flex items-center gap-1">
-          <Button size="icon" variant="outline" onClick={() => setOffset((o) => o + WEEKS_SHOWN)}><ChevronLeft className="h-4 w-4" /></Button>
-          <span className="px-3 text-sm text-muted">
-            {weekLabel(mondays[0])} – {weekLabel(mondays[mondays.length - 1])}
-          </span>
-          <Button size="icon" variant="outline" onClick={() => setOffset((o) => Math.max(0, o - WEEKS_SHOWN))} disabled={offset === 0}><ChevronRight className="h-4 w-4" /></Button>
+          <Button size="icon" variant="outline" onClick={() => setOffset((o) => o + WEEKS)}><ChevronLeft className="h-4 w-4" /></Button>
+          <span className="px-3 text-sm text-muted">{weekLabel(mondays[0])} – {weekLabel(mondays[mondays.length - 1])}</span>
+          <Button size="icon" variant="outline" onClick={() => setOffset((o) => Math.max(0, o - WEEKS))} disabled={offset === 0}><ChevronRight className="h-4 w-4" /></Button>
         </div>
-      </div>
-
-      <div className="text-xs text-muted flex gap-4">
-        <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm bg-yellow-100 border border-yellow-300" /> Yellow = you fill in</span>
-        <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm bg-green-100 border border-green-300" /> Green = auto from Catering Log</span>
-        <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm bg-slate-100 border border-slate-200" /> Grey = calculated</span>
       </div>
 
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line">
-              <th className="sticky left-0 z-10 bg-surface px-4 py-2.5 text-left text-xs font-semibold w-52">Row</th>
-              {mondays.map((monday) => (
-                <th key={monday} className={cn(colClass, "px-3 py-2.5 text-xs font-semibold")}>
-                  <div>{weekLabel(monday)}</div>
-                  <div className="font-normal text-muted">{monday.slice(5)}</div>
-                  {isManager && (
-                    <Button size="sm" variant="outline" className="mt-1 h-6 px-2 text-[10px]" onClick={() => saveWeek(monday)} disabled={saving === monday}>
-                      {saving === monday ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
-                    </Button>
-                  )}
+              <th className="sticky left-0 z-10 bg-surface px-4 py-3 text-left w-56 text-xs font-semibold text-muted uppercase tracking-wider">Row</th>
+              {mondays.map((m) => (
+                <th key={m} className="min-w-[110px] px-3 py-3 text-right text-xs">
+                  <div className="font-bold text-brand">{weekLabel(m)}</div>
+                  <div className="font-normal text-muted">{m.slice(5)}</div>
+                  {!weekData?.[m] && <div className="text-[10px] text-muted italic">no data</div>}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {ROWS.map((row) => {
+            {ROWS.map((row, i) => {
               if (row.kind === "section") {
                 return (
-                  <tr key={row.label} className="bg-brand text-white">
-                    <td className="sticky left-0 bg-brand px-4 py-1.5 text-xs font-bold tracking-widest uppercase" colSpan={mondays.length + 1}>{row.label}</td>
+                  <tr key={i} className="bg-brand">
+                    <td className="sticky left-0 bg-brand px-4 py-1.5 text-[11px] font-bold tracking-widest uppercase text-white"
+                      colSpan={mondays.length + 1}>{row.label}</td>
                   </tr>
                 );
               }
 
-              const isManual = row.kind === "manual";
-              const isAuto = row.kind === "auto";
-              const isPct = row.kind === "pct";
-
               return (
-                <tr key={row.label} className={cn("border-b border-line", isManual && "bg-yellow-50", isAuto && "bg-green-50")}>
-                  <td className={cn("sticky left-0 px-4 py-1.5 font-medium text-xs", isManual ? "bg-yellow-50" : isAuto ? "bg-green-50" : "bg-surface")}>
+                <tr key={i} className={cn("border-b border-line hover:bg-slate-50", row.sub && "bg-slate-50/60")}>
+                  <td className={cn("sticky left-0 px-4 py-2 text-xs font-medium bg-surface", row.sub && "bg-slate-50/60 text-muted pl-6")}>
                     {row.label}
                   </td>
-                  {mondays.map((monday) => {
-                    const c = calcs[monday] ?? {};
-                    const f = forms[monday] ?? {};
+                  {mondays.map((m) => {
+                    const c = calcs[m];
+                    const rawVal = row.get?.(c);
+                    const isWarn = row.warn?.(c);
 
-                    if (isManual && row.key) {
+                    if (row.kind === "pct") {
+                      const rv = rawVal ?? null;
+                      const display = row.label.includes("per meal") && rv !== null
+                        ? (rv > 0 ? fmtEur(rv) : "–")
+                        : pct(typeof rv === "number" ? rv : null);
                       return (
-                        <td key={monday} className="px-2 py-1 bg-yellow-50">
-                          <Input
-                            className="h-7 w-28 text-right text-xs bg-yellow-50"
-                            inputMode="decimal"
-                            disabled={!isManager}
-                            value={f[row.key] !== undefined ? String(f[row.key]) : ""}
-                            placeholder="0"
-                            onChange={(e) => setField(monday, row.key!, e.target.value)}
-                          />
+                        <td key={m} className={cn("tabular px-3 py-2 text-right text-xs",
+                          isWarn ? "text-warn font-bold" : "text-muted")}>
+                          {display}
                         </td>
                       );
                     }
 
-                    if (isAuto && row.calcKey) {
-                      const v = c[row.calcKey] ?? 0;
-                      return <td key={monday} className={cn(colClass, "px-3 py-1.5 bg-green-50 text-green-800 font-medium")}>{fmt(v)}</td>;
-                    }
-
-                    if (isPct && row.calcKey) {
-                      const v = c[row.calcKey] ?? 0;
-                      const display = row.calcKey === "revPerMeal" ? (v > 0 ? fmtEur(v) : "–") : (v !== 0 ? fmtPct(v * 100) : "–");
-                      const warn = (row.calcKey === "foodCostPct" && v > 0.32);
-                      return <td key={monday} className={cn(colClass, "px-3 py-1.5 text-muted text-xs", warn && "text-warn font-semibold")}>{display}</td>;
-                    }
-
-                    // calc
-                    if (row.calcKey) {
-                      const v = c[row.calcKey] ?? 0;
-                      const isCm2 = row.calcKey === "cm2";
-                      const isCm1 = row.calcKey === "cm1";
-                      const isTotal = row.calcKey === "totalRev";
-                      return (
-                        <td key={monday} className={cn(colClass, "px-3 py-1.5 font-semibold",
-                          isCm2 && (v < 0 ? "text-bad" : "text-good"),
-                          isCm1 && (v < 0 ? "text-warn" : ""),
-                          isTotal && "text-brand",
-                        )}>
-                          {fmt(v)}
-                        </td>
-                      );
-                    }
-
-                    return <td key={monday} className="px-3 py-1.5 text-muted text-right">–</td>;
+                    const n = typeof rawVal === "number" ? rawVal : 0;
+                    const isCm2 = row.label.startsWith("CM2");
+                    const isCm1 = row.label.startsWith("CM1");
+                    const isTotalRev = row.label === "Total Revenue";
+                    return (
+                      <td key={m} className={cn("tabular px-3 py-2 text-right",
+                        row.bold ? "font-semibold" : "",
+                        isCm2 ? (n < 0 ? "text-bad" : "text-good") : "",
+                        isCm1 && n < 0 ? "text-warn" : "",
+                        isTotalRev ? "text-brand" : "",
+                        isWarn && !isCm2 ? "text-warn" : "",
+                      )}>
+                        {eur(n)}
+                      </td>
+                    );
                   })}
                 </tr>
               );
@@ -292,7 +178,14 @@ export function Financials() {
           </tbody>
         </table>
       </Card>
-      <p className="text-xs text-muted">Save each week column separately. Catering data pulls live from the Catering Log.</p>
+
+      {/* Legend */}
+      <div className="flex flex-wrap gap-4 text-xs text-muted">
+        <span>🟩 CM2 positive = profit week</span>
+        <span>🟥 CM2 negative = loss week</span>
+        <span>⚠️ Food cost % above 32% = over target</span>
+        <span>Payment &amp; packaging = 3% of revenue</span>
+      </div>
     </div>
   );
 }

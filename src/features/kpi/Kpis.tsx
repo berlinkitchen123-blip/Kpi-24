@@ -6,53 +6,39 @@ import {
 } from "recharts";
 import { Card } from "@/components/ui";
 import { MonthPicker } from "@/components/MonthPicker";
-import { useMonthKpi, useWeekEntries, useCateringEvents, useRevenue } from "@/hooks/useLive";
+import { useMonthKpi, useWeekEntries, useRevenue } from "@/hooks/useLive";
 import { budgetTone, cn, currentMonth, fmtEur, fmtPct } from "@/lib/format";
 import { catLabel } from "@/features/expenses/ExpenseForm";
 import { BudgetCard, Kpi, TrendCard } from "@/features/dashboard/KpiOverview";
 import { lastMonths, lastMondays, monthLabel, weekLabel } from "@/lib/kpi";
-import type { CateringEvent, WeekEntry } from "@/types";
+import type { WeekEntry } from "@/types";
 
 type Period = "weekly" | "monthly" | "yearly";
 
 const PACK_RATE = 0.03;
 const p = (v: unknown) => typeof v === "number" ? v : (parseFloat(String(v).replace(",", ".")) || 0);
 
-function cateringForWindow(events: CateringEvent[], from: string, to: string) {
-  const week = events.filter((e) => e.date >= from && e.date <= to);
-  return {
-    revenue: week.reduce((s, e) => s + e.netRevenue, 0),
-    foodCost: week.reduce((s, e) => s + e.foodCost, 0),
-    delivery: week.reduce((s, e) => s + e.deliveryCost, 0),
-    packaging: week.reduce((s, e) => s + e.packaging + e.serviceStaff, 0),
-    events: week.length,
-  };
-}
 
-function calcWeekPL(w: Partial<WeekEntry>, cat: ReturnType<typeof cateringForWindow>) {
-  const lr = p(w.lunchRevenue), cr = cat.revenue, or = p(w.otherRevenue);
-  const totalRev = lr + cr + or;
-  const totalCOGS = p(w.lunchFoodCost) + cat.foodCost + p(w.waste);
+function calcWeekPL(w: Partial<WeekEntry>) {
+  const totalRev = p(w.lunchRevenue) + p(w.cateringRevenue) + p(w.otherRevenue);
+  const totalCOGS = p(w.lunchFoodCost) + p(w.cateringFoodCost) + p(w.waste);
   const grossMargin = totalRev - totalCOGS;
-  const totalDelivery = p(w.lunchDeliveryCost) + cat.delivery;
   const packPay = totalRev * PACK_RATE;
-  const cm1 = grossMargin - totalDelivery - packPay - cat.packaging;
+  const cm1 = grossMargin - p(w.totalDelivery) - p(w.logisticsCost) - packPay;
   const cm2 = cm1 - p(w.kitchenStaffCost) - p(w.utilitiesRent);
   return { totalRev, totalCOGS, grossMargin, cm1, cm2, foodCostPct: totalRev > 0 ? totalCOGS / totalRev * 100 : 0 };
 }
 
 // ---- Weekly chart data ----
-function useWeeklyData(mondays: string[], weekData: Record<string, WeekEntry> | null, cateringEvents: CateringEvent[] | null) {
+function useWeeklyData(mondays: string[], weekData: Record<string, WeekEntry> | null) {
   return useMemo(() => {
-    if (!weekData || !cateringEvents) return [];
+    if (!weekData) return [];
     return mondays.map((monday) => {
-      const fri = new Date(monday + "T12:00:00"); fri.setDate(fri.getDate() + 6);
-      const cat = cateringForWindow(cateringEvents, monday, fri.toISOString().slice(0, 10));
       const w = weekData[monday] ?? {};
-      const pl = calcWeekPL(w, cat);
+      const pl = calcWeekPL(w);
       return { label: weekLabel(monday), ...pl };
     });
-  }, [mondays, weekData, cateringEvents]);
+  }, [mondays, weekData]);
 }
 
 export function Kpis() {
@@ -65,12 +51,7 @@ export function Kpis() {
   // Weekly data (last 12 weeks)
   const weekMondays = useMemo(() => lastMondays(12), []);
   const weekData = useWeekEntries(weekMondays);
-  const cateringMonths = useMemo(() => {
-    const s = new Set(weekMondays.map((m) => m.slice(0, 7)));
-    return [...s];
-  }, [weekMondays]);
-  const cateringEventsW = useCateringEvents(cateringMonths);
-  const weeklyChartData = useWeeklyData(weekMondays, weekData, cateringEventsW);
+  const weeklyChartData = useWeeklyData(weekMondays, weekData);
 
   // Yearly data (12 months)
   const months12 = useMemo(() => lastMonths(currentMonth(), 12), []);
