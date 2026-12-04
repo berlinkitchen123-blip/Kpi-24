@@ -4,19 +4,26 @@
  */
 import { useMemo, useState } from "react";
 import { Card } from "@/components/ui";
-import { useDayEntries } from "@/hooks/useLive";
+import { useDayEntries, useCateringEvents } from "@/hooks/useLive";
 import { cn, fmtEur, fmtPct } from "@/lib/format";
 import { weekLabel, weekMonday } from "@/lib/kpi";
-import type { DayEntry } from "@/types";
+import type { CateringEvent, DayEntry } from "@/types";
 
 type Period = "weekly" | "monthly" | "yearly";
 const PACK_RATE = 0.03;
 const v = (n: number | undefined) => n ?? 0;
 
-// Sum an array of DayEntry objects
-function sumDays(days: DayEntry[]) {
+// Sum DayEntry objects + overlay catering events for the same date range
+function sumDays(days: DayEntry[], catEvents: CateringEvent[]) {
   const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, waste: 0, totalDelivery: 0, logisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0 };
   days.forEach((d) => { for (const k in s) (s as Record<string, number>)[k] += v((d as unknown as Record<string, number>)[k]); });
+  // Override catering revenue/fc with Catering Log totals if available
+  const catRev = catEvents.reduce((acc, e) => acc + e.netRevenue, 0);
+  const catFC = catEvents.reduce((acc, e) => acc + e.foodCost, 0);
+  const catDel = catEvents.reduce((acc, e) => acc + e.deliveryCost, 0);
+  if (catRev > 0) s.cateringRevenue = catRev;
+  if (catFC > 0) s.cateringFoodCost = catFC;
+  if (catDel > 0 && s.totalDelivery === 0) s.totalDelivery = catDel;
   return s;
 }
 
@@ -137,20 +144,32 @@ export function Financials() {
   const rangeTo = cols[cols.length - 1]?.to ?? today;
   const dayData = useDayEntries(rangeFrom, rangeTo);
 
+  // Fetch catering events for the same range
+  const cateringMonths = useMemo(() => {
+    const months = new Set<string>();
+    const d = new Date(rangeFrom + "T12:00:00");
+    const end = new Date(rangeTo + "T12:00:00");
+    while (d <= end) { months.add(d.toISOString().slice(0, 7)); d.setMonth(d.getMonth() + 1); }
+    return [...months];
+  }, [rangeFrom, rangeTo]);
+  const cateringEvents = useCateringEvents(cateringMonths);
+
   // Aggregate days into each column
   const colPLs = useMemo<PL[]>(() => {
     if (!dayData) return [];
     return cols.map(({ from, to }) => {
       const days = Object.values(dayData).filter((d) => d.id >= from && d.id <= to);
-      return pl(sumDays(days));
+      const cats = (cateringEvents ?? []).filter((e) => e.date >= from && e.date <= to);
+      return pl(sumDays(days, cats));
     });
-  }, [cols, dayData]);
+  }, [cols, dayData, cateringEvents]);
 
   // Total column
   const total = useMemo(() => {
     const allDays = Object.values(dayData ?? {}).filter((d) => d.id >= rangeFrom && d.id <= rangeTo);
-    return pl(sumDays(allDays));
-  }, [dayData, rangeFrom, rangeTo]);
+    const allCats = (cateringEvents ?? []).filter((e) => e.date >= rangeFrom && e.date <= rangeTo);
+    return pl(sumDays(allDays, allCats));
+  }, [dayData, cateringEvents, rangeFrom, rangeTo]);
 
   return (
     <div className="mx-auto max-w-full space-y-4">

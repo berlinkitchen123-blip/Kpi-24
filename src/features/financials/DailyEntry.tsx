@@ -8,7 +8,7 @@ import { Save, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
 import { Field, useToast } from "@/components/overlay";
 import { useAuth, usePermissions } from "@/hooks/useAuth";
-import { useDayEntries } from "@/hooks/useLive";
+import { useDayEntries, useCateringEvents } from "@/hooks/useLive";
 import { data } from "@/lib/data";
 import { fmtEur, fmtPct, todayIso } from "@/lib/format";
 import type { DayEntry } from "@/types";
@@ -25,14 +25,18 @@ const empty = (): Form => ({
   lunchMeals: 0,
 });
 
-function calc(f: Form) {
-  const totalRev = f.lunchRevenue + f.cateringRevenue + f.otherRevenue;
-  const totalCOGS = f.lunchFoodCost + f.cateringFoodCost + f.waste;
+/** catRevenue/catFC override form values when catering log has data */
+function calc(f: Form, catRevenue: number, catFC: number, catDelivery: number) {
+  const useCatRev = catRevenue > 0 ? catRevenue : f.cateringRevenue;
+  const useCatFC = catFC > 0 ? catFC : f.cateringFoodCost;
+  const totalRev = f.lunchRevenue + useCatRev + f.otherRevenue;
+  const totalCOGS = f.lunchFoodCost + useCatFC + f.waste;
   const gm = totalRev - totalCOGS;
   const packPay = totalRev * PACK_RATE;
-  const cm1 = gm - f.totalDelivery - f.logisticsCost - packPay;
+  const useTotalDelivery = f.totalDelivery + (catDelivery > 0 && f.totalDelivery === 0 ? catDelivery : 0);
+  const cm1 = gm - useTotalDelivery - f.logisticsCost - packPay;
   const cm2 = cm1 - f.kitchenStaffCost - f.utilitiesRent;
-  return { totalRev, totalCOGS, gm, packPay, cm1, cm2 };
+  return { totalRev, totalCOGS, gm, packPay, cm1, cm2, useCatRev, useCatFC };
 }
 
 function shiftDay(date: string, by: number) {
@@ -48,6 +52,15 @@ export function DailyEntry() {
 
   const [date, setDate] = useState(todayIso());
   const dayData = useDayEntries(date, date);
+  // Auto-fetch catering data for this day from Catering Log
+  const catMonth = date.slice(0, 7);
+  const cateringEvents = useCateringEvents([catMonth]);
+  const dayCatering = cateringEvents?.filter((e) => e.date === date) ?? [];
+  const catRevenue = dayCatering.reduce((s, e) => s + e.netRevenue, 0);
+  const catFC = dayCatering.reduce((s, e) => s + e.foodCost, 0);
+  const catDelivery = dayCatering.reduce((s, e) => s + e.deliveryCost, 0);
+  const catEvents = dayCatering.length;
+
   const [form, setForm] = useState<Form>(empty());
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -68,7 +81,7 @@ export function DailyEntry() {
     toast(`${date} saved → Financials RS updated`);
   };
 
-  const { totalRev, totalCOGS, gm, packPay, cm1, cm2 } = calc(form);
+  const { totalRev, totalCOGS, gm, packPay, cm1, cm2 } = calc(form, catRevenue, catFC, catDelivery);
   const fcPct = totalRev > 0 ? totalCOGS / totalRev : 0;
   const pct = (a: number, b: number) => b > 0 ? fmtPct((a / b) * 100) : "–";
   const isToday = false; // future dates allowed
@@ -117,7 +130,11 @@ export function DailyEntry() {
         <h2 className="text-[11px] font-bold tracking-widest uppercase text-brand">Revenue</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           {F("lunchRevenue", "Daily Lunch revenue (€)")}
-          {F("cateringRevenue", "Catering revenue (€)")}
+          <Field label="Catering revenue (€)">
+            <div className={catRevenue > 0 ? "rounded-lg border border-green-300 bg-green-50 px-3 py-2 text-sm font-semibold text-green-800" : "rounded-lg border border-line bg-slate-50 px-3 py-2 text-sm text-muted"}>
+              {catRevenue > 0 ? `${fmtEur(catRevenue)} · ${catEvents} event${catEvents !== 1 ? "s" : ""} (auto)` : "No catering events"}
+            </div>
+          </Field>
           {F("otherRevenue", "Other revenue (€)")}
         </div>
         <div className="bg-brand/10 rounded-lg px-3 py-2 text-sm font-semibold text-brand">
@@ -130,7 +147,11 @@ export function DailyEntry() {
         <h2 className="text-[11px] font-bold tracking-widest uppercase text-brand">Cost of Goods</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           {F("lunchFoodCost", "Lunch food cost (€)")}
-          {F("cateringFoodCost", "Catering food cost (€)")}
+          <Field label="Catering food cost (€)">
+            <div className={catFC > 0 ? "rounded-lg border border-green-300 bg-green-50 px-3 py-2 text-sm font-semibold text-green-800" : "rounded-lg border border-line bg-slate-50 px-3 py-2 text-sm text-muted"}>
+              {catFC > 0 ? `${fmtEur(catFC)} (auto from Catering Log)` : "No catering events"}
+            </div>
+          </Field>
           {F("waste", "Waste (€)")}
         </div>
         <div className="bg-slate-100 rounded-lg px-3 py-2 text-sm space-y-1">
