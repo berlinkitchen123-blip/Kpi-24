@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Figtree", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --color-ink: #0f172a;
   --color-muted: #64748b;
   --color-line: #e2e8f0;
   --color-surface: #ffffff;
   --color-canvas: #f6f7f9;
-  --color-brand: #0f766e;
-  --color-brand-soft: #ccfbf1;
+  --color-brand: #024930;
+  --color-brand-soft: #F9FFE9;
   --color-good: #16a34a;
   --color-warn: #d97706;
   --color-bad: #dc2626;
@@ -22,3 +22,29 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 .tabular { font-variant-numeric: tabular-nums; }
+
+/* B&B green sidebar variables */
+.bb-sidebar {
+  background: #024930;
+  color: #F9FFE9;
+}
+.bb-sidebar .bb-nav-link {
+  color: rgba(249,255,233,0.72);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  text-decoration: none;
+  transition: background 0.15s;
+}
+.bb-sidebar .bb-nav-link:hover {
+  background: rgba(230,255,169,0.12);
+  color: #F9FFE9;
+}
+.bb-sidebar .bb-nav-link.active {
+  background: #E6FFA9;
+  color: #001F00;
+  font-weight: 600;
+}
