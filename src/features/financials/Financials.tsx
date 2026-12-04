@@ -89,7 +89,7 @@ function pl(s: ReturnType<typeof sumDays>) {
   const cm2 = cm1 - s.kitchenStaffCost - s.utilitiesRent;
   return {
     ...s, totalRev, totalCOGS,
-    fcPct: totalRev > 0 ? totalCOGS / totalRev : null,
+    fcPct: (totalRev + s.marketingCost) > 0 ? totalCOGS / (totalRev + s.marketingCost) : null,
     gm, gmPct: totalRev > 0 ? gm / totalRev : null,
     delivTot: s.totalDelivery + s.logisticsCost,
     delivPct: totalRev > 0 ? (s.totalDelivery + s.logisticsCost) / totalRev : null,
