@@ -1,4 +1,4 @@
-import type { Budget, City, CityConfig, Employee, Expense, MeterReading, NewExpense, Revenue, SyncState, Task, UtilityItem } from "@/types";
+import type { Budget, CateringEvent, City, CityConfig, Employee, Expense, MeterReading, NewExpense, Revenue, SyncState, Task, UtilityItem } from "@/types";
 
 export type Unsubscribe = () => void;
 
@@ -40,6 +40,10 @@ export interface DataSource {
 
   subscribeConfig(cityId: string, cb: (c: CityConfig) => void): Unsubscribe;
   setConfig(cityId: string, c: CityConfig): Promise<void>;
+
+  subscribeCateringEvents(cityId: string, months: string[], cb: (e: CateringEvent[]) => void): Unsubscribe;
+  setCateringEvent(cityId: string, e: Omit<CateringEvent, "id" | "createdAt"> & { id?: string }): Promise<string>;
+  deleteCateringEvent(cityId: string, id: string): Promise<void>;
 
   subscribeEmployees(cityId: string, cb: (e: Employee[]) => void): Unsubscribe;
   setEmployee(cityId: string, e: Omit<Employee, "id" | "createdAt"> & { id?: string }): Promise<string>;

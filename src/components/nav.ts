@@ -1,5 +1,5 @@
 import {
-  BarChart3, Building2, CheckSquare, Fuel, Gauge, History, Home, Lock, PiggyBank,
+  BarChart3, Building2, CheckSquare, ChefHat, Fuel, Gauge, History, Home, Lock, PiggyBank,
   PlusCircle, Receipt, Settings, Users, Zap, type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/types";
@@ -23,6 +23,7 @@ export const NAV: NavItem[] = [
   { path: "/expenses", label: "Expenses", icon: Receipt, roles: ALL, phase: 2, mobile: true },
   { path: "/kpis", label: "KPIs", icon: Gauge, roles: READ, phase: 3, mobile: true },
   { path: "/budgets", label: "Budgets", icon: PiggyBank, roles: READ, phase: 3 },
+  { path: "/catering", label: "Catering Log", icon: ChefHat, roles: ALL, phase: 4, mobile: false },
   { path: "/fuel", label: "Fuel & Vehicles", icon: Fuel, roles: ALL, phase: 4 },
   { path: "/employees", label: "Employees", icon: Users, roles: READ, phase: 4 },
   { path: "/utilities", label: "Utilities", icon: Zap, roles: READ, phase: 4 },

@@ -119,6 +119,26 @@ export interface Employee {
   createdAt: string;
 }
 
+export type CateringType = "Buffet" | "Finger food" | "Lunch boxes" | "BBQ" | "Other";
+
+/** cities/{cityId}/cateringEvents/{id} */
+export interface CateringEvent {
+  id: string;
+  date: string;           // YYYY-MM-DD
+  client: string;
+  cateringType: CateringType;
+  guests: number;
+  netRevenue: number;     // € net
+  foodCost: number;       // €
+  packaging: number;      // €
+  deliveryCost: number;   // €
+  serviceStaff: number;   // €
+  note: string;
+  createdAt: string;
+  enteredBy: string;
+  enteredByName: string;
+}
+
 export type UtilityCategory = "electricity" | "gas" | "water" | "internet" | "rent" | "leasing" | "insurance" | "other";
 
 /** cities/{cityId}/utilityItems/{id} */
