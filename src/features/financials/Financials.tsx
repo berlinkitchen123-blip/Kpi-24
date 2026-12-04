@@ -56,6 +56,7 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 
 interface Col { label: string; from: string; to: string; }
 
+/** Weekly view: Mon–Sun */
 function getWeeklyCols(weekStart: string): Col[] {
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(weekStart + "T12:00:00"); d.setDate(d.getDate() + i);
@@ -64,18 +65,22 @@ function getWeeklyCols(weekStart: string): Col[] {
   });
 }
 
+/** Monthly view: one column per week, clamped to the month's 1st–last day */
 function getMonthlyCols(month: string): Col[] {
   const [y, mo] = month.split("-").map(Number);
-  const first = new Date(y, mo - 1, 1);
-  const last = new Date(y, mo, 0);
+  const monthFirst = `${month}-01`;
+  const monthLast = `${month}-${String(new Date(y, mo, 0).getDate()).padStart(2, "0")}`;
   const cols: Col[] = [];
-  const d = new Date(first);
-  while (d.getDay() !== 1) d.setDate(d.getDate() - 1); // go back to Monday
-  while (d <= last) {
+  // Start from the Monday on or before the 1st
+  const d = new Date(monthFirst + "T12:00:00");
+  while (d.getDay() !== 1) d.setDate(d.getDate() - 1);
+  while (d.toISOString().slice(0, 10) <= monthLast) {
     const mon = d.toISOString().slice(0, 10);
     const sun = new Date(d); sun.setDate(sun.getDate() + 6);
-    const sunStr = sun.toISOString().slice(0, 10);
-    cols.push({ label: weekLabel(mon), from: mon, to: sunStr });
+    // Clamp both ends to the month boundary
+    const from = mon < monthFirst ? monthFirst : mon;
+    const to = sun.toISOString().slice(0, 10) > monthLast ? monthLast : sun.toISOString().slice(0, 10);
+    cols.push({ label: weekLabel(mon), from, to });
     d.setDate(d.getDate() + 7);
   }
   return cols;
@@ -147,8 +152,9 @@ export function Financials() {
   // Fetch catering events for the same range
   const cateringMonths = useMemo(() => {
     const months = new Set<string>();
-    const d = new Date(rangeFrom + "T12:00:00");
-    const end = new Date(rangeTo + "T12:00:00");
+    // Iterate by month-start to avoid skipping months in short ranges (e.g. Nov 30 → Dec 6)
+    const d = new Date(rangeFrom.slice(0, 7) + "-01T12:00:00");
+    const end = new Date(rangeTo.slice(0, 7) + "-01T12:00:00");
     while (d <= end) { months.add(d.toISOString().slice(0, 7)); d.setMonth(d.getMonth() + 1); }
     return [...months];
   }, [rangeFrom, rangeTo]);
