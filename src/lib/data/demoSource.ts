@@ -1,4 +1,4 @@
-import type { Budget, CateringEvent, City, CityConfig, Employee, Expense, MeterReading, Revenue, SyncState, Task, UtilityItem } from "@/types";
+import type { Budget, CateringEvent, City, CityConfig, Employee, Expense, MeterReading, Revenue, SyncState, Task, UtilityItem, WeekEntry } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 // In-memory sample data for the preview. Nothing is persisted; reload resets it.
@@ -40,6 +40,14 @@ const expenses: Expense[] = [];
 const budgets: Record<string, Budget> = {};
 const revenue: Record<string, Revenue> = {};
 const meterReadings: Record<string, MeterReading> = {};
+
+const weekEntries: Record<string, WeekEntry> = {
+  "2026-11-03": { id: "2026-11-03", lunchRevenue: 268, lunchFoodCost: 32, waste: 0, lunchDeliveryCost: 60, kitchenStaffCost: 2500, utilitiesRent: 1000, lunchMeals: 37, marketingCost: 0, otherRevenue: 0, updatedAt: ago(700) },
+  "2026-11-10": { id: "2026-11-10", lunchRevenue: 105, lunchFoodCost: 76, waste: 0, lunchDeliveryCost: 120, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 16, marketingCost: 0, otherRevenue: 0, updatedAt: ago(650) },
+  "2026-11-17": { id: "2026-11-17", lunchRevenue: 819, lunchFoodCost: 274, waste: 0, lunchDeliveryCost: 300, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 88, marketingCost: 0, otherRevenue: 0, updatedAt: ago(600) },
+  "2026-11-24": { id: "2026-11-24", lunchRevenue: 179, lunchFoodCost: 1365, waste: 0, lunchDeliveryCost: 80, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 18, marketingCost: 0, otherRevenue: 0, updatedAt: ago(550) },
+  "2026-12-01": { id: "2026-12-01", lunchRevenue: 904, lunchFoodCost: 280, waste: 0, lunchDeliveryCost: 280, kitchenStaffCost: 2500, utilitiesRent: 1020, lunchMeals: 84, marketingCost: 0, otherRevenue: 0, updatedAt: ago(100) },
+};
 
 let cateringEvents: CateringEvent[] = [
   { id: "c1", date: "2026-11-05", client: "DMRZ", cateringType: "Buffet", guests: 35, netRevenue: 661.5, foodCost: 146.55, packaging: 0, deliveryCost: 120, serviceStaff: 0, note: "", createdAt: ago(700), enteredBy: "demo", enteredByName: "Harsh" },
@@ -196,6 +204,13 @@ export const demoSource: DataSource = {
   subscribeConfig: (_c, cb) => sub(() => cb({ ...config })),
   async setConfig(_c, c) {
     config = { ...config, ...c };
+    emit();
+  },
+
+  subscribeWeekEntries: (_c, mondays, cb) =>
+    sub(() => cb(Object.fromEntries(mondays.filter((m) => weekEntries[m]).map((m) => [m, weekEntries[m]])))),
+  async setWeekEntry(_c, monday, e) {
+    weekEntries[monday] = { ...e, id: monday, updatedAt: new Date().toISOString() };
     emit();
   },
 

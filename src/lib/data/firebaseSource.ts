@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import { fb } from "@/lib/firebase/config";
 import { blobToDataUrl } from "@/lib/image";
-import type { Budget, CateringEvent, City, Employee, Expense, MeterReading, Revenue, Task, UtilityItem } from "@/types";
+import type { Budget, CateringEvent, City, Employee, Expense, MeterReading, Revenue, Task, UtilityItem, WeekEntry } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 const iso = (v: unknown): string | null =>
@@ -114,6 +114,13 @@ export const firebaseSource: DataSource = {
   },
   async setConfig(cityId, c) {
     await setDoc(doc(fb().db, "cities", cityId, "config", "general"), c, { merge: true });
+  },
+
+  subscribeWeekEntries(cityId, mondays, cb) {
+    return subscribeDocs<WeekEntry>(mondays.map((m) => [m, `cities/${cityId}/weekEntries/${m}`]), cb);
+  },
+  async setWeekEntry(cityId, monday, e) {
+    await setDoc(doc(fb().db, "cities", cityId, "weekEntries", monday), { ...e, updatedAt: new Date().toISOString() }, { merge: true });
   },
 
   subscribeCateringEvents(cityId, months, cb) {

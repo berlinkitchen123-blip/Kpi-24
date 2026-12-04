@@ -27,6 +27,62 @@ export const monthLabel = (m: string, style: "short" | "long" = "short") => {
   return new Date(y, mo - 1, 1).toLocaleDateString("en-GB", style === "short" ? { month: "short" } : { month: "long", year: "numeric" });
 };
 
+/** ISO week number (1-53) for a date string YYYY-MM-DD */
+export function isoWeek(dateStr: string): number {
+  const d = new Date(dateStr + "T12:00:00");
+  const thu = new Date(d); thu.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 3);
+  const year1 = new Date(thu.getFullYear(), 0, 4);
+  return 1 + Math.round(((thu.getTime() - year1.getTime()) / 86400000 - 3 + ((year1.getDay() + 6) % 7)) / 7);
+}
+
+/** Monday date string for a given date string */
+export function weekMonday(dateStr: string): string {
+  const d = new Date(dateStr + "T12:00:00");
+  const day = (d.getDay() + 6) % 7; // 0=Mon
+  d.setDate(d.getDate() - day);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Label like "W45" for a Monday date string */
+export function weekLabel(monday: string): string {
+  return `W${String(isoWeek(monday)).padStart(2, "0")}`;
+}
+
+/** Last n Mondays ending with (or before) the week containing today, oldest first */
+export function lastMondays(n: number, fromDate?: string): string[] {
+  const ref = fromDate ?? new Date().toISOString().slice(0, 10);
+  const mon = weekMonday(ref);
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(mon + "T12:00:00");
+    d.setDate(d.getDate() - (n - 1 - i) * 7);
+    return d.toISOString().slice(0, 10);
+  });
+}
+
+/** All Mondays in a month string YYYY-MM */
+export function mondaysInMonth(month: string): string[] {
+  const [y, mo] = month.split("-").map(Number);
+  const result: string[] = [];
+  const d = new Date(y, mo - 1, 1);
+  while (d.getMonth() === mo - 1) {
+    if (d.getDay() === 1) result.push(d.toISOString().slice(0, 10));
+    d.setDate(d.getDate() + 1);
+  }
+  return result;
+}
+
+/** All Mondays in a year */
+export function mondaysInYear(year: number): string[] {
+  const result: string[] = [];
+  const d = new Date(year, 0, 1);
+  while (d.getDay() !== 1) d.setDate(d.getDate() + 1);
+  while (d.getFullYear() === year) {
+    result.push(d.toISOString().slice(0, 10));
+    d.setDate(d.getDate() + 7);
+  }
+  return result;
+}
+
 // Categories that are billed in lumps (rent on the 1st, payroll on the 28th): a straight-line
 // forecast would be wrong, so they are forecast as max(spent so far, last month's total).
 const LUMPY: CategoryId[] = ["fixed", "employees", "utilities"];
