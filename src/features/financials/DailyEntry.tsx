@@ -100,22 +100,64 @@ export function DailyEntry() {
   }, [weekData, date]);
 
   // Auto-fetch catering data for this day from Catering Log
-  // Fetch last 60 days of expenses to find most recent fuel fill-up
-  const sixtyDaysAgo = (() => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() - 60); return d.toISOString().slice(0, 10); })();
-  const recentExpenses = useExpenses(sixtyDaysAgo, date);
+  // Fetch last 90 days of expenses + day entries for fuel spread calculation
+  const ninetyDaysAgo = (() => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() - 90); return d.toISOString().slice(0, 10); })();
+  const recentExpenses = useExpenses(ninetyDaysAgo, date);
+  // DayEntries for the period — to count revenue days for fuel spread
+  const periodDayData = useDayEntries(ninetyDaysAgo, date);
   const DELIVERY_SUBS = ["Vehicle lease", "Vehicle rental", "3rd-party delivery"];
   const netOf = (e: { amount: number; vatRate: number }) => e.vatRate > 0 ? e.amount / (1 + e.vatRate / 100) : e.amount;
   const autoDelivery = useMemo(() => {
     const allExps = recentExpenses ?? [];
-    // Fuel: use the most recent fill-up on or before this date (carries forward until next)
-    const fuelExps = allExps.filter((e) => e.category === "fuel" && e.date <= date).sort((a, b) => b.date.localeCompare(a.date));
-    const lastFuel = fuelExps[0] ? netOf(fuelExps[0]) : 0;
-    // Logistics delivery: today's entries only
+    const allDayData = periodDayData ?? {};
+    const today = new Date().toISOString().slice(0, 10);
+
+    // Sort all fuel fill-ups ascending
+    const allFuel = allExps.filter((e) => e.category === "fuel").sort((a, b) => a.date.localeCompare(b.date));
+
+    let dailyFuel = 0;
+    let fillUpDate: string | undefined;
+    let revenueDaysInPeriod = 0;
+
+    for (let i = 0; i < allFuel.length; i++) {
+      const start = allFuel[i].date;
+      const nextStart = allFuel[i + 1]?.date;
+      // Period end = day before next fill-up, or today (open-ended)
+      const periodEnd = nextStart
+        ? (() => { const d = new Date(nextStart + "T12:00:00"); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })()
+        : today;
+
+      if (date >= start && date <= periodEnd) {
+        fillUpDate = start;
+        // Count days WITH saved revenue in this period (up to and including 'date')
+        // Current date always counts (user is opening it to enter revenue)
+        let count = 0;
+        const d = new Date(start + "T12:00:00"), end = new Date(date + "T12:00:00");
+        while (d <= end) {
+          const dStr = d.toISOString().slice(0, 10);
+          if (dStr === date) {
+            count++; // current date always counts
+          } else {
+            const entry = allDayData[dStr];
+            if (entry) {
+              const r = (entry.lunchRevenue ?? 0) + (entry.cateringRevenue ?? 0) + (entry.otherRevenue ?? 0);
+              if (r > 0) count++;
+            }
+          }
+          d.setDate(d.getDate() + 1);
+        }
+        revenueDaysInPeriod = count;
+        if (count > 0) dailyFuel = Math.round(netOf(allFuel[i]) / count * 100) / 100;
+        break;
+      }
+    }
+
+    // Logistics: today's entries only
     const todayExps = allExps.filter((e) => e.date === date);
     const ld = todayExps.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((s, e) => s + netOf(e), 0);
     const lo = todayExps.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((s, e) => s + netOf(e), 0);
-    return { totalDelivery: Math.round((lastFuel + ld) * 100) / 100, logisticsCost: Math.round(lo * 100) / 100, lastFuelDate: fuelExps[0]?.date };
-  }, [recentExpenses, date]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { totalDelivery: Math.round((dailyFuel + ld) * 100) / 100, logisticsCost: Math.round(lo * 100) / 100, fillUpDate, dailyFuel, revenueDaysInPeriod };
+  }, [recentExpenses, periodDayData, date]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const catMonth = date.slice(0, 7);
   const cateringEvents = useCateringEvents([catMonth]);
@@ -251,9 +293,9 @@ export function DailyEntry() {
                 disabled={!isManager} placeholder="0"
                 value={form.totalDelivery > 0 ? String(form.totalDelivery) : ""}
                 onChange={(e) => set("totalDelivery", e.target.value)} />
-              {autoDelivery.totalDelivery > 0 && !dayData?.[date] && (
+              {autoDelivery.fillUpDate && !dayData?.[date] && (
                 <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
-                  Auto — last fill-up {autoDelivery.lastFuelDate ?? ""} (carries until next top-up)
+                  Fuel {autoDelivery.dailyFuel > 0 ? fmtEur(autoDelivery.dailyFuel) + "/day" : "€0 (no revenue today)"} — fill-up {autoDelivery.fillUpDate} ÷ {autoDelivery.revenueDaysInPeriod} revenue day{autoDelivery.revenueDaysInPeriod !== 1 ? "s" : ""}
                 </p>
               )}
             </div>
