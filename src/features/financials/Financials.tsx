@@ -147,8 +147,9 @@ export function Financials() {
   // Fetch catering events for the same range
   const cateringMonths = useMemo(() => {
     const months = new Set<string>();
-    const d = new Date(rangeFrom + "T12:00:00");
-    const end = new Date(rangeTo + "T12:00:00");
+    // Iterate by month-start to avoid skipping months in short ranges (e.g. Nov 30 → Dec 6)
+    const d = new Date(rangeFrom.slice(0, 7) + "-01T12:00:00");
+    const end = new Date(rangeTo.slice(0, 7) + "-01T12:00:00");
     while (d <= end) { months.add(d.toISOString().slice(0, 7)); d.setMonth(d.getMonth() + 1); }
     return [...months];
   }, [rangeFrom, rangeTo]);
