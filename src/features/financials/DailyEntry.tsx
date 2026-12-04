@@ -32,6 +32,7 @@ function calc(f: Form, catRevenue: number, catFC: number, catDelivery: number) {
   const useCatFC = catFC > 0 ? catFC : f.cateringFoodCost;
   const totalRev = f.lunchRevenue + useCatRev + f.otherRevenue;
   const totalCOGS = f.lunchFoodCost + useCatFC + f.waste;
+  // Food cost % base includes marketing cost (per business requirement)
   const gm = totalRev - totalCOGS;
   const packPay = totalRev * PACK_RATE;
   const useTotalDelivery = f.totalDelivery + (catDelivery > 0 && f.totalDelivery === 0 ? catDelivery : 0);
@@ -137,7 +138,7 @@ export function DailyEntry() {
   };
 
   const { totalRev, totalCOGS, gm, packPay, cm1, cm2 } = calc(form, catRevenue, catFC, catDelivery);
-  const fcPct = totalRev > 0 ? totalCOGS / totalRev : 0;
+  const fcPct = (totalRev + form.marketingCost) > 0 ? totalCOGS / (totalRev + form.marketingCost) : 0;
   const pct = (a: number, b: number) => b > 0 ? fmtPct((a / b) * 100) : "–";
   const isToday = false; // future dates allowed
   const hasSaved = !!dayData?.[date];

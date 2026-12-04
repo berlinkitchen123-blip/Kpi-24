@@ -26,7 +26,8 @@ function calcWeekPL(w: Partial<DayEntry>) {
   const packPay = totalRev * PACK_RATE;
   const cm1 = grossMargin - p(w.totalDelivery) - p(w.logisticsCost) - packPay;
   const cm2 = cm1 - p(w.kitchenStaffCost) - p(w.utilitiesRent);
-  return { totalRev, totalCOGS, grossMargin, cm1, cm2, foodCostPct: totalRev > 0 ? totalCOGS / totalRev * 100 : 0 };
+  const marketing = p(w.marketingCost);
+  return { totalRev, totalCOGS, grossMargin, cm1, cm2, foodCostPct: (totalRev + marketing) > 0 ? totalCOGS / (totalRev + marketing) * 100 : 0 };
 }
 
 // ---- Weekly chart data ----
