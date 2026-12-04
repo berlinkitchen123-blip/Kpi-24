@@ -1,4 +1,4 @@
-import type { Budget, City, CityConfig, Expense, MeterReading, NewExpense, Revenue, SyncState, Task } from "@/types";
+import type { Budget, City, CityConfig, Employee, Expense, MeterReading, NewExpense, Revenue, SyncState, Task, UtilityItem } from "@/types";
 
 export type Unsubscribe = () => void;
 
@@ -40,6 +40,14 @@ export interface DataSource {
 
   subscribeConfig(cityId: string, cb: (c: CityConfig) => void): Unsubscribe;
   setConfig(cityId: string, c: CityConfig): Promise<void>;
+
+  subscribeEmployees(cityId: string, cb: (e: Employee[]) => void): Unsubscribe;
+  setEmployee(cityId: string, e: Omit<Employee, "id" | "createdAt"> & { id?: string }): Promise<string>;
+  deleteEmployee(cityId: string, id: string): Promise<void>;
+
+  subscribeUtilityItems(cityId: string, cb: (items: UtilityItem[]) => void): Unsubscribe;
+  setUtilityItem(cityId: string, item: Omit<UtilityItem, "id" | "createdAt"> & { id?: string }): Promise<string>;
+  deleteUtilityItem(cityId: string, id: string): Promise<void>;
 }
 
 export const DEFAULT_CONFIG: CityConfig = { approvalLimit: 200 };

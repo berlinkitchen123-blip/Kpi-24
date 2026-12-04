@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { data } from "@/lib/data";
 import { DEFAULT_CONFIG } from "@/lib/data/types";
 import { computeKpi, lastMonths, monthRange } from "@/lib/kpi";
-import type { Budget, CityConfig, Expense, KpiSnapshot, MeterReading, Revenue, SyncState, Task } from "@/types";
+import type { Budget, CityConfig, Employee, Expense, KpiSnapshot, MeterReading, Revenue, SyncState, Task, UtilityItem } from "@/types";
 import { useAuth } from "./useAuth";
 
 export function useTasks(cityId: string | null) {
@@ -99,6 +99,26 @@ export function useConfig() {
     return data.subscribeConfig(cityId, setC);
   }, [cityId]);
   return c;
+}
+
+export function useEmployees() {
+  const { cityId } = useAuth();
+  const [e, setE] = useState<Employee[] | null>(null);
+  useEffect(() => {
+    if (!cityId) return;
+    return data.subscribeEmployees(cityId, setE);
+  }, [cityId]);
+  return e;
+}
+
+export function useUtilityItems() {
+  const { cityId } = useAuth();
+  const [items, setItems] = useState<UtilityItem[] | null>(null);
+  useEffect(() => {
+    if (!cityId) return;
+    return data.subscribeUtilityItems(cityId, setItems);
+  }, [cityId]);
+  return items;
 }
 
 /** KPIs for a month, calculated live from expenses, budgets and revenue (6-month window). */

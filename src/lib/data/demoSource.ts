@@ -1,4 +1,4 @@
-import type { Budget, City, CityConfig, Expense, MeterReading, Revenue, SyncState, Task } from "@/types";
+import type { Budget, City, CityConfig, Employee, Expense, MeterReading, Revenue, SyncState, Task, UtilityItem } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 // In-memory sample data for the preview. Nothing is persisted; reload resets it.
@@ -40,6 +40,20 @@ const expenses: Expense[] = [];
 const budgets: Record<string, Budget> = {};
 const revenue: Record<string, Revenue> = {};
 const meterReadings: Record<string, MeterReading> = {};
+
+let employees: Employee[] = [
+  { id: "emp1", name: "Ahmad Karimi", contractType: "fulltime", monthlySalary: 2800, workingHours: { mon: 8, tue: 8, wed: 8, thu: 8, fri: 8, sat: 0, sun: 0 }, birthdate: "1990-05-14", startDate: "2026-01-01", active: true, createdAt: ago(720) },
+  { id: "emp2", name: "Sara Müller", contractType: "parttime", monthlySalary: 1400, workingHours: { mon: 4, tue: 4, wed: 4, thu: 4, fri: 4, sat: 0, sun: 0 }, birthdate: "1995-08-22", startDate: "2026-03-01", active: true, createdAt: ago(500) },
+  { id: "emp3", name: "Tomasz Kowalski", contractType: "minijob", monthlySalary: 538, workingHours: { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 6, sun: 6 }, birthdate: "1988-11-03", startDate: "2026-06-01", active: true, createdAt: ago(200) },
+];
+
+let utilityItems: UtilityItem[] = [
+  { id: "ui1", name: "Electricity – Stadtwerke Remscheid", monthlyCharge: 420, category: "electricity", createdAt: ago(720) },
+  { id: "ui2", name: "Water – Stadtwerke", monthlyCharge: 85, category: "water", createdAt: ago(720) },
+  { id: "ui3", name: "Internet – Telekom", monthlyCharge: 59.99, category: "internet", createdAt: ago(500) },
+  { id: "ui4", name: "Kitchen rent", monthlyCharge: 2200, category: "rent", createdAt: ago(720) },
+  { id: "ui5", name: "Vehicle leasing", monthlyCharge: 390, category: "leasing", createdAt: ago(720) },
+];
 let idc = 0;
 
 function add(date: string, amount: number, category: Expense["category"], subcategory: string, supplier: string, pm: Expense["paymentMethod"], opts: Partial<Expense> = {}) {
@@ -175,6 +189,34 @@ export const demoSource: DataSource = {
   subscribeConfig: (_c, cb) => sub(() => cb({ ...config })),
   async setConfig(_c, c) {
     config = { ...config, ...c };
+    emit();
+  },
+
+  subscribeEmployees: (_c, cb) => sub(() => cb([...employees])),
+  async setEmployee(_c, e) {
+    const id = e.id ?? `emp${++idc}`;
+    const i = employees.findIndex((x) => x.id === id);
+    const rec: Employee = { ...e, id, createdAt: e.id ? (employees[i]?.createdAt ?? new Date().toISOString()) : new Date().toISOString() };
+    if (i >= 0) employees[i] = rec; else employees.push(rec);
+    emit(); return id;
+  },
+  async deleteEmployee(_c, id) {
+    const i = employees.findIndex((x) => x.id === id);
+    if (i >= 0) employees.splice(i, 1);
+    emit();
+  },
+
+  subscribeUtilityItems: (_c, cb) => sub(() => cb([...utilityItems])),
+  async setUtilityItem(_c, item) {
+    const id = item.id ?? `ui${++idc}`;
+    const i = utilityItems.findIndex((x) => x.id === id);
+    const rec: UtilityItem = { ...item, id, createdAt: item.id ? (utilityItems[i]?.createdAt ?? new Date().toISOString()) : new Date().toISOString() };
+    if (i >= 0) utilityItems[i] = rec; else utilityItems.push(rec);
+    emit(); return id;
+  },
+  async deleteUtilityItem(_c, id) {
+    const i = utilityItems.findIndex((x) => x.id === id);
+    if (i >= 0) utilityItems.splice(i, 1);
     emit();
   },
 };

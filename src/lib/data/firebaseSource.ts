@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import { fb } from "@/lib/firebase/config";
 import { blobToDataUrl } from "@/lib/image";
-import type { Budget, City, Expense, MeterReading, Revenue, Task } from "@/types";
+import type { Budget, City, Employee, Expense, MeterReading, Revenue, Task, UtilityItem } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 const iso = (v: unknown): string | null =>
@@ -114,5 +114,41 @@ export const firebaseSource: DataSource = {
   },
   async setConfig(cityId, c) {
     await setDoc(doc(fb().db, "cities", cityId, "config", "general"), c, { merge: true });
+  },
+
+  subscribeEmployees(cityId, cb) {
+    const q = query(collection(fb().db, "cities", cityId, "employees"), orderBy("name"));
+    return onSnapshot(q, (snap) =>
+      cb(snap.docs.map((d) => ({ ...(d.data() as Employee), id: d.id, createdAt: iso(d.data().createdAt) ?? "" }))),
+    );
+  },
+  async setEmployee(cityId, e) {
+    if (e.id) {
+      await setDoc(doc(fb().db, "cities", cityId, "employees", e.id), { ...e, updatedAt: serverTimestamp() }, { merge: true });
+      return e.id;
+    }
+    const r = await addDoc(collection(fb().db, "cities", cityId, "employees"), { ...e, createdAt: serverTimestamp() });
+    return r.id;
+  },
+  async deleteEmployee(cityId, id) {
+    await deleteDoc(doc(fb().db, "cities", cityId, "employees", id));
+  },
+
+  subscribeUtilityItems(cityId, cb) {
+    const q = query(collection(fb().db, "cities", cityId, "utilityItems"), orderBy("name"));
+    return onSnapshot(q, (snap) =>
+      cb(snap.docs.map((d) => ({ ...(d.data() as UtilityItem), id: d.id, createdAt: iso(d.data().createdAt) ?? "" }))),
+    );
+  },
+  async setUtilityItem(cityId, item) {
+    if (item.id) {
+      await setDoc(doc(fb().db, "cities", cityId, "utilityItems", item.id), { ...item, updatedAt: serverTimestamp() }, { merge: true });
+      return item.id;
+    }
+    const r = await addDoc(collection(fb().db, "cities", cityId, "utilityItems"), { ...item, createdAt: serverTimestamp() });
+    return r.id;
+  },
+  async deleteUtilityItem(cityId, id) {
+    await deleteDoc(doc(fb().db, "cities", cityId, "utilityItems", id));
   },
 };
