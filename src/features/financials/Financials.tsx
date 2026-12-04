@@ -203,7 +203,7 @@ const ROWS: RowDef[] = [
   { label: "CM2 (Operating result)", kind: "val", getVal: (c) => c.cm2, bold: true },
   { label: "   CM2 %", kind: "pct", getVal: (c) => c.cm2Pct, sub: true },
   { label: "KPIS", kind: "section" },
-  { label: "Lunch meals", kind: "val", getVal: (c) => c.lunchMeals },
+  { label: "Lunch meals", kind: "num" as unknown as "val", getVal: (c) => c.lunchMeals },
   { label: "   Revenue per meal", kind: "eur", getVal: (c) => c.revPerMeal, sub: true },
   { label: "Marketing cost", kind: "val", getVal: (c) => c.marketingCost },
 ];
@@ -379,6 +379,11 @@ function CellVal({ row, c }: { row: RowDef; c: PL }) {
   }
   if (row.kind === "eur") {
     return <span className="text-muted text-xs">{typeof raw === "number" && raw > 0 ? fmtEur(raw) : "–"}</span>;
+  }
+  // Plain number — no € symbol (e.g. meal count)
+  if ((row.kind as string) === "num") {
+    const n = typeof raw === "number" ? raw : 0;
+    return <span className="text-muted">{n > 0 ? n.toLocaleString("de-DE") : "–"}</span>;
   }
   const n = typeof raw === "number" ? raw : 0;
   return (
