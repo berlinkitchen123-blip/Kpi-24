@@ -1,4 +1,4 @@
-import type { Budget, CateringEvent, City, CityConfig, Employee, Expense, MeterReading, Revenue, SyncState, Task, UtilityItem, WeekEntry } from "@/types";
+import type { Budget, CateringEvent, City, CityConfig, Employee, Expense, MeterReading, Revenue, SyncState, Task, UtilityItem, DayEntry } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 // In-memory sample data for the preview. Nothing is persisted; reload resets it.
@@ -41,12 +41,19 @@ const budgets: Record<string, Budget> = {};
 const revenue: Record<string, Revenue> = {};
 const meterReadings: Record<string, MeterReading> = {};
 
-const weekEntries: Record<string, WeekEntry> = {
-  "2026-11-03": { id: "2026-11-03", lunchRevenue: 268, cateringRevenue: 1869, otherRevenue: 0, lunchFoodCost: 32, cateringFoodCost: 453.37, waste: 0, totalDelivery: 600, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 1000, lunchMeals: 37, marketingCost: 0, updatedAt: ago(700) },
-  "2026-11-10": { id: "2026-11-10", lunchRevenue: 105, cateringRevenue: 1492, otherRevenue: 0, lunchFoodCost: 76, cateringFoodCost: 496.24, waste: 0, totalDelivery: 510, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 16, marketingCost: 0, updatedAt: ago(650) },
-  "2026-11-17": { id: "2026-11-17", lunchRevenue: 819, cateringRevenue: 4475, otherRevenue: 0, lunchFoodCost: 274, cateringFoodCost: 1321.1, waste: 0, totalDelivery: 1240, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 88, marketingCost: 0, updatedAt: ago(600) },
-  "2026-11-24": { id: "2026-11-24", lunchRevenue: 179, cateringRevenue: 4374.5, otherRevenue: 0, lunchFoodCost: 1365, cateringFoodCost: 1983, waste: 0, totalDelivery: 480, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 0, lunchMeals: 18, marketingCost: 0, updatedAt: ago(550) },
-  "2026-12-01": { id: "2026-12-01", lunchRevenue: 904, cateringRevenue: 2046.5, otherRevenue: 0, lunchFoodCost: 280, cateringFoodCost: 595, waste: 0, totalDelivery: 580, logisticsCost: 0, kitchenStaffCost: 2500, utilitiesRent: 1020, lunchMeals: 84, marketingCost: 0, updatedAt: ago(100) },
+const dayEntries: Record<string, DayEntry> = {
+  "2026-11-04": { id:"2026-11-04",lunchRevenue:180,cateringRevenue:661.5,otherRevenue:0,lunchFoodCost:22,cateringFoodCost:146.55,waste:0,totalDelivery:180,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:200,lunchMeals:24,marketingCost:0,updatedAt:ago(700) },
+  "2026-11-05": { id:"2026-11-05",lunchRevenue:88,cateringRevenue:721,otherRevenue:0,lunchFoodCost:10,cateringFoodCost:192,waste:0,totalDelivery:270,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:200,lunchMeals:13,marketingCost:0,updatedAt:ago(680) },
+  "2026-11-11": { id:"2026-11-11",lunchRevenue:65,cateringRevenue:574,otherRevenue:0,lunchFoodCost:48,cateringFoodCost:311,waste:0,totalDelivery:150,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:0,lunchMeals:10,marketingCost:0,updatedAt:ago(640) },
+  "2026-11-12": { id:"2026-11-12",lunchRevenue:40,cateringRevenue:918,otherRevenue:0,lunchFoodCost:28,cateringFoodCost:185,waste:0,totalDelivery:240,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:0,lunchMeals:6,marketingCost:0,updatedAt:ago(620) },
+  "2026-11-18": { id:"2026-11-18",lunchRevenue:310,cateringRevenue:661.5,otherRevenue:0,lunchFoodCost:95,cateringFoodCost:146,waste:0,totalDelivery:160,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:0,lunchMeals:42,marketingCost:0,updatedAt:ago(590) },
+  "2026-11-19": { id:"2026-11-19",lunchRevenue:220,cateringRevenue:2188,otherRevenue:0,lunchFoodCost:85,cateringFoodCost:834,waste:0,totalDelivery:430,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:0,lunchMeals:30,marketingCost:0,updatedAt:ago(570) },
+  "2026-11-20": { id:"2026-11-20",lunchRevenue:145,cateringRevenue:1625,otherRevenue:0,lunchFoodCost:50,cateringFoodCost:340,waste:0,totalDelivery:320,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:0,lunchMeals:16,marketingCost:0,updatedAt:ago(550) },
+  "2026-11-25": { id:"2026-11-25",lunchRevenue:95,cateringRevenue:857,otherRevenue:0,lunchFoodCost:410,cateringFoodCost:285,waste:0,totalDelivery:180,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:0,lunchMeals:8,marketingCost:0,updatedAt:ago(520) },
+  "2026-11-26": { id:"2026-11-26",lunchRevenue:84,cateringRevenue:2650,otherRevenue:0,lunchFoodCost:955,cateringFoodCost:1698,waste:0,totalDelivery:60,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:0,lunchMeals:10,marketingCost:0,updatedAt:ago(500) },
+  "2026-12-02": { id:"2026-12-02",lunchRevenue:290,cateringRevenue:1037,otherRevenue:0,lunchFoodCost:90,cateringFoodCost:213,waste:0,totalDelivery:280,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:204,lunchMeals:38,marketingCost:0,updatedAt:ago(100) },
+  "2026-12-03": { id:"2026-12-03",lunchRevenue:340,cateringRevenue:955,otherRevenue:0,lunchFoodCost:110,cateringFoodCost:242,waste:0,totalDelivery:155,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:204,lunchMeals:46,marketingCost:0,updatedAt:ago(50) },
+  "2026-12-04": { id:"2026-12-04",lunchRevenue:274,cateringRevenue:54,otherRevenue:0,lunchFoodCost:80,cateringFoodCost:92,waste:0,totalDelivery:145,logisticsCost:0,kitchenStaffCost:500,utilitiesRent:204,lunchMeals:36,marketingCost:0,updatedAt:ago(2) },
 };
 
 let cateringEvents: CateringEvent[] = [
@@ -207,10 +214,12 @@ export const demoSource: DataSource = {
     emit();
   },
 
-  subscribeWeekEntries: (_c, mondays, cb) =>
-    sub(() => cb(Object.fromEntries(mondays.filter((m) => weekEntries[m]).map((m) => [m, weekEntries[m]])))),
-  async setWeekEntry(_c, monday, e) {
-    weekEntries[monday] = { ...e, id: monday, updatedAt: new Date().toISOString() };
+  subscribeDayEntries: (_c, dates, cb) => sub(() => {
+    const from = dates[0] ?? ""; const to = dates[dates.length - 1] ?? "";
+    cb(Object.fromEntries(Object.entries(dayEntries).filter(([d]) => d >= from && d <= to)));
+  }),
+  async setDayEntry(_c, date, e) {
+    dayEntries[date] = { ...e, id: date, updatedAt: new Date().toISOString() };
     emit();
   },
 

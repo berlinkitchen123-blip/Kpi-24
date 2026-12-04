@@ -119,9 +119,9 @@ export interface Employee {
   createdAt: string;
 }
 
-/** cities/{cityId}/weekEntries/{YYYY-MM-DD} — Monday date as ID */
-export interface WeekEntry {
-  id: string;             // YYYY-MM-DD (Monday)
+/** cities/{cityId}/dayEntries/{YYYY-MM-DD} — one record per day */
+export interface DayEntry {
+  id: string;             // YYYY-MM-DD
   // ---- REVENUE ----
   lunchRevenue: number;
   cateringRevenue: number;

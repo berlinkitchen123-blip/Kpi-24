@@ -1,191 +1,273 @@
 /**
- * Financials RS — Weekly P&L, matches Numbers_Remscheid.xlsx "Financials RS" tab.
- * Data is entered in the Weekly Entry form and auto-displayed here.
+ * Financials RS — P&L aggregated from daily entries.
+ * View: Weekly (7 days) | Monthly (weeks in a month) | Yearly (months in a year)
  */
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Button, Card } from "@/components/ui";
-import { useWeekEntries } from "@/hooks/useLive";
+import { Card } from "@/components/ui";
+import { useDayEntries } from "@/hooks/useLive";
 import { cn, fmtEur, fmtPct } from "@/lib/format";
-import { lastMondays, weekLabel } from "@/lib/kpi";
-import type { WeekEntry } from "@/types";
+import { weekLabel, weekMonday } from "@/lib/kpi";
+import type { DayEntry } from "@/types";
 
+type Period = "weekly" | "monthly" | "yearly";
 const PACK_RATE = 0.03;
-const WEEKS = 6;
 const v = (n: number | undefined) => n ?? 0;
 
-function calcPL(w: Partial<WeekEntry>) {
-  const lunchRev = v(w.lunchRevenue), catRev = v(w.cateringRevenue), otherRev = v(w.otherRevenue);
-  const totalRev = lunchRev + catRev + otherRev;
-  const lunchFC = v(w.lunchFoodCost), catFC = v(w.cateringFoodCost), waste = v(w.waste);
-  const totalCOGS = lunchFC + catFC + waste;
-  const grossMargin = totalRev - totalCOGS;
-  const delivery = v(w.totalDelivery), logistics = v(w.logisticsCost);
-  const packPay = totalRev * PACK_RATE;
-  const cm1 = grossMargin - delivery - logistics - packPay;
-  const staff = v(w.kitchenStaffCost), util = v(w.utilitiesRent);
-  const cm2 = cm1 - staff - util;
-  const meals = v(w.lunchMeals);
-  return {
-    lunchRev, catRev, otherRev, totalRev,
-    lunchFC, catFC, waste, totalCOGS,
-    foodCostPct: totalRev > 0 ? totalCOGS / totalRev : null,
-    grossMargin, grossMarginPct: totalRev > 0 ? grossMargin / totalRev : null,
-    delivery, logistics, deliveryPct: totalRev > 0 ? (delivery + logistics) / totalRev : null,
-    packPay, packPct: totalRev > 0 ? packPay / totalRev : null,
-    cm1, cm1Pct: totalRev > 0 ? cm1 / totalRev : null,
-    staff, staffPct: totalRev > 0 ? staff / totalRev : null,
-    util, cm2, cm2Pct: totalRev > 0 ? cm2 / totalRev : null,
-    meals, revPerMeal: meals > 0 ? totalRev / meals : null,
-    marketing: v(w.marketingCost),
-  };
+// Sum an array of DayEntry objects
+function sumDays(days: DayEntry[]) {
+  const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, waste: 0, totalDelivery: 0, logisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0 };
+  days.forEach((d) => { for (const k in s) (s as Record<string, number>)[k] += v((d as unknown as Record<string, number>)[k]); });
+  return s;
 }
 
-type Calc = ReturnType<typeof calcPL>;
+function pl(s: ReturnType<typeof sumDays>) {
+  const totalRev = s.lunchRevenue + s.cateringRevenue + s.otherRevenue;
+  const totalCOGS = s.lunchFoodCost + s.cateringFoodCost + s.waste;
+  const gm = totalRev - totalCOGS;
+  const packPay = totalRev * PACK_RATE;
+  const cm1 = gm - s.totalDelivery - s.logisticsCost - packPay;
+  const cm2 = cm1 - s.kitchenStaffCost - s.utilitiesRent;
+  return {
+    ...s, totalRev, totalCOGS,
+    fcPct: totalRev > 0 ? totalCOGS / totalRev : null,
+    gm, gmPct: totalRev > 0 ? gm / totalRev : null,
+    delivTot: s.totalDelivery + s.logisticsCost,
+    delivPct: totalRev > 0 ? (s.totalDelivery + s.logisticsCost) / totalRev : null,
+    packPay, packPct: totalRev > 0 ? packPay / totalRev : null,
+    cm1, cm1Pct: totalRev > 0 ? cm1 / totalRev : null,
+    staffPct: totalRev > 0 ? s.kitchenStaffCost / totalRev : null,
+    cm2, cm2Pct: totalRev > 0 ? cm2 / totalRev : null,
+    revPerMeal: s.lunchMeals > 0 ? totalRev / s.lunchMeals : null,
+  };
+}
+type PL = ReturnType<typeof pl>;
 
 const eur = (n: number) => n !== 0 ? fmtEur(n) : "–";
-const pct = (n: number | null) => n !== null ? fmtPct(n * 100) : "–";
+const pct = (n: number | null | undefined) => (n != null) ? fmtPct(n * 100) : "–";
+const pad2 = (n: number) => String(n).padStart(2, "0");
 
-type RowKind = "section" | "value" | "pct" | "divider";
-interface Row { label: string; kind: RowKind; get?: (c: Calc) => number | null; warn?: (c: Calc) => boolean; bold?: boolean; color?: "brand" | "good" | "bad" | "warn"; sub?: boolean; }
 
-const ROWS: Row[] = [
+interface Col { label: string; from: string; to: string; }
+
+function getWeeklyCols(weekStart: string): Col[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(weekStart + "T12:00:00"); d.setDate(d.getDate() + i);
+    const iso = d.toISOString().slice(0, 10);
+    return { label: d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric" }), from: iso, to: iso };
+  });
+}
+
+function getMonthlyCols(month: string): Col[] {
+  const [y, mo] = month.split("-").map(Number);
+  const first = new Date(y, mo - 1, 1);
+  const last = new Date(y, mo, 0);
+  const cols: Col[] = [];
+  const d = new Date(first);
+  while (d.getDay() !== 1) d.setDate(d.getDate() - 1); // go back to Monday
+  while (d <= last) {
+    const mon = d.toISOString().slice(0, 10);
+    const sun = new Date(d); sun.setDate(sun.getDate() + 6);
+    const sunStr = sun.toISOString().slice(0, 10);
+    cols.push({ label: weekLabel(mon), from: mon, to: sunStr });
+    d.setDate(d.getDate() + 7);
+  }
+  return cols;
+}
+
+function getYearlyCols(year: number): Col[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const mo = i + 1;
+    const from = `${year}-${pad2(mo)}-01`;
+    const lastDay = new Date(year, mo, 0).getDate();
+    const to = `${year}-${pad2(mo)}-${pad2(lastDay)}`;
+    return { label: new Date(year, i, 1).toLocaleDateString("en-GB", { month: "short" }), from, to };
+  });
+}
+
+type RowDef = { label: string; kind: "section" | "val" | "pct" | "eur"; getVal?: (c: PL) => number | null; warnFn?: (c: PL) => boolean; bold?: boolean; sub?: boolean; };
+const ROWS: RowDef[] = [
   { label: "REVENUE", kind: "section" },
-  { label: "Daily Lunch revenue", kind: "value", get: (c) => c.lunchRev },
-  { label: "Catering revenue", kind: "value", get: (c) => c.catRev },
-  { label: "Other revenue", kind: "value", get: (c) => c.otherRev },
-  { label: "Total Revenue", kind: "value", get: (c) => c.totalRev, bold: true, color: "brand" },
+  { label: "Daily Lunch revenue", kind: "val", getVal: (c) => c.lunchRevenue },
+  { label: "Catering revenue", kind: "val", getVal: (c) => c.cateringRevenue },
+  { label: "Other revenue", kind: "val", getVal: (c) => c.otherRevenue },
+  { label: "Total Revenue", kind: "val", getVal: (c) => c.totalRev, bold: true },
   { label: "COST OF GOODS", kind: "section" },
-  { label: "Daily Lunch food cost", kind: "value", get: (c) => c.lunchFC },
-  { label: "Catering food cost", kind: "value", get: (c) => c.catFC },
-  { label: "Waste", kind: "value", get: (c) => c.waste },
-  { label: "Total COGS", kind: "value", get: (c) => c.totalCOGS, bold: true },
-  { label: "   Food cost % of revenue", kind: "pct", get: (c) => c.foodCostPct, warn: (c) => (c.foodCostPct ?? 0) > 0.32, sub: true },
-  { label: "Gross Margin", kind: "value", get: (c) => c.grossMargin, bold: true },
-  { label: "   Gross Margin %", kind: "pct", get: (c) => c.grossMarginPct, sub: true },
+  { label: "Lunch food cost", kind: "val", getVal: (c) => c.lunchFoodCost },
+  { label: "Catering food cost", kind: "val", getVal: (c) => c.cateringFoodCost },
+  { label: "Waste", kind: "val", getVal: (c) => c.waste },
+  { label: "Total COGS", kind: "val", getVal: (c) => c.totalCOGS, bold: true },
+  { label: "   Food cost %", kind: "pct", getVal: (c) => c.fcPct, warnFn: (c) => (c.fcPct ?? 0) > 0.32, sub: true },
+  { label: "Gross Margin", kind: "val", getVal: (c) => c.gm, bold: true },
+  { label: "   Gross Margin %", kind: "pct", getVal: (c) => c.gmPct, sub: true },
   { label: "DELIVERY & LOGISTICS", kind: "section" },
-  { label: "Total Delivery cost", kind: "value", get: (c) => c.delivery },
-  { label: "Other Logistics", kind: "value", get: (c) => c.logistics },
-  { label: "   Delivery % of revenue", kind: "pct", get: (c) => c.deliveryPct, sub: true },
-  { label: "Payment & Packaging (3%)", kind: "value", get: (c) => c.packPay, sub: true },
-  { label: "CM1 (after delivery)", kind: "value", get: (c) => c.cm1, bold: true, warn: (c) => c.cm1 < 0 },
-  { label: "   CM1 %", kind: "pct", get: (c) => c.cm1Pct, sub: true },
+  { label: "Total Delivery", kind: "val", getVal: (c) => c.totalDelivery },
+  { label: "Other Logistics", kind: "val", getVal: (c) => c.logisticsCost },
+  { label: "   Delivery %", kind: "pct", getVal: (c) => c.delivPct, sub: true },
+  { label: "Payment & Packaging (3%)", kind: "val", getVal: (c) => c.packPay, sub: true },
+  { label: "CM1", kind: "val", getVal: (c) => c.cm1, bold: true, warnFn: (c) => c.cm1 < 0 },
+  { label: "   CM1 %", kind: "pct", getVal: (c) => c.cm1Pct, sub: true },
   { label: "FIXED COSTS", kind: "section" },
-  { label: "Kitchen staff cost", kind: "value", get: (c) => c.staff },
-  { label: "   Staff % of revenue", kind: "pct", get: (c) => c.staffPct, sub: true },
-  { label: "Utilities & rent / leasing", kind: "value", get: (c) => c.util },
-  { label: "CM2 (Operating result)", kind: "value", get: (c) => c.cm2, bold: true, color: "dynamic" as unknown as "brand" },
-  { label: "   CM2 %", kind: "pct", get: (c) => c.cm2Pct, sub: true },
+  { label: "Kitchen staff", kind: "val", getVal: (c) => c.kitchenStaffCost },
+  { label: "   Staff %", kind: "pct", getVal: (c) => c.staffPct, sub: true },
+  { label: "Utilities & rent", kind: "val", getVal: (c) => c.utilitiesRent },
+  { label: "CM2 (Operating result)", kind: "val", getVal: (c) => c.cm2, bold: true },
+  { label: "   CM2 %", kind: "pct", getVal: (c) => c.cm2Pct, sub: true },
   { label: "KPIS", kind: "section" },
-  { label: "Lunch meals delivered", kind: "value", get: (c) => c.meals },
-  { label: "   Revenue per meal", kind: "pct", get: (c) => c.revPerMeal, sub: true },
-  { label: "Marketing cost", kind: "value", get: (c) => c.marketing },
+  { label: "Lunch meals", kind: "val", getVal: (c) => c.lunchMeals },
+  { label: "   Revenue per meal", kind: "eur", getVal: (c) => c.revPerMeal, sub: true },
+  { label: "Marketing cost", kind: "val", getVal: (c) => c.marketingCost },
 ];
 
 export function Financials() {
-  const [offset, setOffset] = useState(0);
-  const mondays = useMemo(() => {
-    const all = lastMondays(WEEKS + offset);
-    return all.slice(0, WEEKS);
-  }, [offset]);
+  const [period, setPeriod] = useState<Period>("weekly");
+  const today = new Date().toISOString().slice(0, 10);
+  const [selectedWeek, setSelectedWeek] = useState(() => weekMonday(today));
+  const [selectedMonth, setSelectedMonth] = useState(today.slice(0, 7));
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
 
-  const weekData = useWeekEntries(mondays);
-  const calcs = useMemo(() => {
-    const out: Record<string, Calc> = {};
-    mondays.forEach((m) => { out[m] = calcPL(weekData?.[m] ?? {}); });
-    return out;
-  }, [mondays, weekData]);
+  // Compute columns for the selected period
+  const cols = useMemo<Col[]>(() => {
+    if (period === "weekly") return getWeeklyCols(selectedWeek);
+    if (period === "monthly") return getMonthlyCols(selectedMonth);
+    return getYearlyCols(selectedYear);
+  }, [period, selectedWeek, selectedMonth, selectedYear]);
+
+  // Subscribe to date range covering all columns
+  const rangeFrom = cols[0]?.from ?? today;
+  const rangeTo = cols[cols.length - 1]?.to ?? today;
+  const dayData = useDayEntries(rangeFrom, rangeTo);
+
+  // Aggregate days into each column
+  const colPLs = useMemo<PL[]>(() => {
+    if (!dayData) return [];
+    return cols.map(({ from, to }) => {
+      const days = Object.values(dayData).filter((d) => d.id >= from && d.id <= to);
+      return pl(sumDays(days));
+    });
+  }, [cols, dayData]);
+
+  // Total column
+  const total = useMemo(() => {
+    const allDays = Object.values(dayData ?? {}).filter((d) => d.id >= rangeFrom && d.id <= rangeTo);
+    return pl(sumDays(allDays));
+  }, [dayData, rangeFrom, rangeTo]);
 
   return (
     <div className="mx-auto max-w-full space-y-4">
+      {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-xl font-semibold">Financials RS</h1>
-        <p className="text-xs text-muted mr-2">Data entered in <strong>Weekly Entry</strong> tab</p>
-        <div className="flex items-center gap-1">
-          <Button size="icon" variant="outline" onClick={() => setOffset((o) => o + WEEKS)}><ChevronLeft className="h-4 w-4" /></Button>
-          <span className="px-3 text-sm text-muted">{weekLabel(mondays[0])} – {weekLabel(mondays[mondays.length - 1])}</span>
-          <Button size="icon" variant="outline" onClick={() => setOffset((o) => Math.max(0, o - WEEKS))} disabled={offset === 0}><ChevronRight className="h-4 w-4" /></Button>
+        <p className="text-xs text-muted">Data from Daily Entry</p>
+
+        {/* Period tabs */}
+        <div className="flex rounded-lg border border-line overflow-hidden">
+          {(["weekly", "monthly", "yearly"] as Period[]).map((p) => (
+            <button key={p} onClick={() => setPeriod(p)}
+              className={cn("px-3 py-1.5 text-sm capitalize", period === p ? "bg-brand text-white font-medium" : "text-muted hover:bg-slate-50")}>
+              {p}
+            </button>
+          ))}
         </div>
+
+        {/* Period selector */}
+        {period === "weekly" && (
+          <input type="date" value={selectedWeek}
+            onChange={(e) => setSelectedWeek(weekMonday(e.target.value))}
+            className="border border-line rounded-lg px-2 py-1.5 text-sm focus:border-brand outline-none" />
+        )}
+        {period === "monthly" && (
+          <input type="month" value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="border border-line rounded-lg px-2 py-1.5 text-sm focus:border-brand outline-none" />
+        )}
+        {period === "yearly" && (
+          <select value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))}
+            className="border border-line rounded-lg px-2 py-1.5 text-sm focus:border-brand outline-none">
+            {[2025, 2026, 2027].map((y) => <option key={y}>{y}</option>)}
+          </select>
+        )}
+      </div>
+
+      {/* Legend */}
+      <div className="flex gap-4 text-xs text-muted flex-wrap">
+        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded bg-bad" /> CM2 negative</span>
+        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded bg-good" /> CM2 positive</span>
+        <span className="flex items-center gap-1"><span className="text-warn font-bold">⚠</span> Food cost &gt;32%</span>
+        <span>Packaging = 3% of revenue</span>
       </div>
 
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line">
-              <th className="sticky left-0 z-10 bg-surface px-4 py-3 text-left w-56 text-xs font-semibold text-muted uppercase tracking-wider">Row</th>
-              {mondays.map((m) => (
-                <th key={m} className="min-w-[110px] px-3 py-3 text-right text-xs">
-                  <div className="font-bold text-brand">{weekLabel(m)}</div>
-                  <div className="font-normal text-muted">{m.slice(5)}</div>
-                  {!weekData?.[m] && <div className="text-[10px] text-muted italic">no data</div>}
+              <th className="sticky left-0 z-10 bg-surface px-4 py-2.5 text-left w-48 text-xs font-semibold text-muted">Row</th>
+              {cols.map((col, i) => (
+                <th key={i} className="min-w-[100px] px-3 py-2.5 text-right text-xs">
+                  <div className="font-bold text-brand">{col.label}</div>
+                  {colPLs[i] && colPLs[i].totalRev === 0 && <div className="text-[10px] text-muted italic font-normal">no data</div>}
                 </th>
               ))}
+              <th className="min-w-[110px] px-3 py-2.5 text-right text-xs font-bold text-brand border-l border-line">Total</th>
             </tr>
           </thead>
           <tbody>
-            {ROWS.map((row, i) => {
+            {ROWS.map((row, ri) => {
               if (row.kind === "section") {
                 return (
-                  <tr key={i} className="bg-brand">
-                    <td className="sticky left-0 bg-brand px-4 py-1.5 text-[11px] font-bold tracking-widest uppercase text-white"
-                      colSpan={mondays.length + 1}>{row.label}</td>
+                  <tr key={ri} className="bg-brand">
+                    <td className="sticky left-0 bg-brand px-4 py-1.5 text-[11px] font-bold tracking-widest uppercase text-white" colSpan={cols.length + 2}>{row.label}</td>
                   </tr>
                 );
               }
-
               return (
-                <tr key={i} className={cn("border-b border-line hover:bg-slate-50", row.sub && "bg-slate-50/60")}>
-                  <td className={cn("sticky left-0 px-4 py-2 text-xs font-medium bg-surface", row.sub && "bg-slate-50/60 text-muted pl-6")}>
+                <tr key={ri} className={cn("border-b border-line hover:bg-slate-50", row.sub && "bg-slate-50/50")}>
+                  <td className={cn("sticky left-0 px-4 py-1.5 text-xs bg-surface font-medium", row.sub && "bg-slate-50/50 text-muted pl-6")}>
                     {row.label}
                   </td>
-                  {mondays.map((m) => {
-                    const c = calcs[m];
-                    const rawVal = row.get?.(c);
-                    const isWarn = row.warn?.(c);
-
-                    if (row.kind === "pct") {
-                      const rv = rawVal ?? null;
-                      const display = row.label.includes("per meal") && rv !== null
-                        ? (rv > 0 ? fmtEur(rv) : "–")
-                        : pct(typeof rv === "number" ? rv : null);
-                      return (
-                        <td key={m} className={cn("tabular px-3 py-2 text-right text-xs",
-                          isWarn ? "text-warn font-bold" : "text-muted")}>
-                          {display}
-                        </td>
-                      );
-                    }
-
-                    const n = typeof rawVal === "number" ? rawVal : 0;
-                    const isCm2 = row.label.startsWith("CM2");
-                    const isCm1 = row.label.startsWith("CM1");
-                    const isTotalRev = row.label === "Total Revenue";
-                    return (
-                      <td key={m} className={cn("tabular px-3 py-2 text-right",
-                        row.bold ? "font-semibold" : "",
-                        isCm2 ? (n < 0 ? "text-bad" : "text-good") : "",
-                        isCm1 && n < 0 ? "text-warn" : "",
-                        isTotalRev ? "text-brand" : "",
-                        isWarn && !isCm2 ? "text-warn" : "",
-                      )}>
-                        {eur(n)}
-                      </td>
-                    );
+                  {cols.map((_, ci) => {
+                    const c = colPLs[ci];
+                    if (!c) return <td key={ci} className="px-3 py-1.5 text-right text-muted">–</td>;
+                    return <Cell key={ci} row={row} c={c} />;
                   })}
+                  <td className={cn("px-3 py-1.5 text-right border-l border-line", row.bold ? "font-bold" : "")}>
+                    <CellVal row={row} c={total} />
+                  </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </Card>
-
-      {/* Legend */}
-      <div className="flex flex-wrap gap-4 text-xs text-muted">
-        <span>🟩 CM2 positive = profit week</span>
-        <span>🟥 CM2 negative = loss week</span>
-        <span>⚠️ Food cost % above 32% = over target</span>
-        <span>Payment &amp; packaging = 3% of revenue</span>
-      </div>
     </div>
+  );
+}
+
+function Cell({ row, c }: { row: RowDef; c: PL }) {
+  return <td className={cn("tabular px-3 py-1.5 text-right", row.bold ? "font-semibold" : "")}><CellVal row={row} c={c} /></td>;
+}
+
+function CellVal({ row, c }: { row: RowDef; c: PL }) {
+  const raw = row.getVal?.(c);
+  const isWarn = row.warnFn?.(c);
+  const isCm2 = row.label.startsWith("CM2 (");
+  const isCm1 = row.label === "CM1";
+
+  if (row.kind === "pct") {
+    const display = typeof raw === "number" ? pct(raw) : "–";
+    return <span className={cn(isWarn ? "text-warn font-bold" : "text-muted text-xs")}>{display}</span>;
+  }
+  if (row.kind === "eur") {
+    return <span className="text-muted text-xs">{typeof raw === "number" && raw > 0 ? fmtEur(raw) : "–"}</span>;
+  }
+  const n = typeof raw === "number" ? raw : 0;
+  return (
+    <span className={cn(
+      isCm2 ? (n < 0 ? "text-bad" : n > 0 ? "text-good" : "") : "",
+      isCm1 && n < 0 ? "text-warn" : "",
+      row.label === "Total Revenue" ? "text-brand" : "",
+      isWarn && !isCm2 && !isCm1 ? "text-warn" : "",
+    )}>
+      {eur(n)}
+    </span>
   );
 }

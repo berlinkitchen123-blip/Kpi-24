@@ -7,15 +7,15 @@ import { Save, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
 import { Field, useToast } from "@/components/overlay";
 import { useAuth, usePermissions } from "@/hooks/useAuth";
-import { useWeekEntries } from "@/hooks/useLive";
+import { useDayEntries } from "@/hooks/useLive";
 import { data } from "@/lib/data";
 import { fmtEur, fmtPct } from "@/lib/format";
 import { weekLabel, weekMonday } from "@/lib/kpi";
-import type { WeekEntry } from "@/types";
+import type { DayEntry } from "@/types";
 
 const PACK_RATE = 0.03;
 
-type FormState = Omit<WeekEntry, "id" | "updatedAt">;
+type FormState = Omit<DayEntry, "id" | "updatedAt">;
 
 function emptyForm(): FormState {
   return {
@@ -57,8 +57,8 @@ export function WeeklyEntry() {
 
   // Current week = this Monday
   const [monday, setMonday] = useState(() => weekMonday(new Date().toISOString().slice(0, 10)));
-  const mondays = [monday];
-  const weekData = useWeekEntries(mondays);
+  const fri = (() => { const d = new Date(monday + "T12:00:00"); d.setDate(d.getDate() + 6); return d.toISOString().slice(0, 10); })();
+  const weekData = useDayEntries(monday, fri);
 
   const [form, setForm] = useState<FormState>(emptyForm());
   const [saving, setSaving] = useState(false);
@@ -83,7 +83,7 @@ export function WeeklyEntry() {
   const save = async () => {
     if (!cityId) return;
     setSaving(true);
-    await data.setWeekEntry(cityId, monday, form);
+    await data.setDayEntry(cityId, monday, form);
     setSaving(false);
     setDirty(false);
     toast(`${weekLabel(monday)} saved → Financials RS updated`);
