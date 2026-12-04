@@ -6,12 +6,12 @@ import {
 } from "recharts";
 import { Card } from "@/components/ui";
 import { MonthPicker } from "@/components/MonthPicker";
-import { useMonthKpi, useWeekEntries, useRevenue } from "@/hooks/useLive";
+import { useMonthKpi, useDayEntries, useRevenue } from "@/hooks/useLive";
 import { budgetTone, cn, currentMonth, fmtEur, fmtPct } from "@/lib/format";
 import { catLabel } from "@/features/expenses/ExpenseForm";
 import { BudgetCard, Kpi, TrendCard } from "@/features/dashboard/KpiOverview";
 import { lastMonths, lastMondays, monthLabel, weekLabel } from "@/lib/kpi";
-import type { WeekEntry } from "@/types";
+import type { DayEntry } from "@/types";
 
 type Period = "weekly" | "monthly" | "yearly";
 
@@ -19,7 +19,7 @@ const PACK_RATE = 0.03;
 const p = (v: unknown) => typeof v === "number" ? v : (parseFloat(String(v).replace(",", ".")) || 0);
 
 
-function calcWeekPL(w: Partial<WeekEntry>) {
+function calcWeekPL(w: Partial<DayEntry>) {
   const totalRev = p(w.lunchRevenue) + p(w.cateringRevenue) + p(w.otherRevenue);
   const totalCOGS = p(w.lunchFoodCost) + p(w.cateringFoodCost) + p(w.waste);
   const grossMargin = totalRev - totalCOGS;
@@ -30,15 +30,19 @@ function calcWeekPL(w: Partial<WeekEntry>) {
 }
 
 // ---- Weekly chart data ----
-function useWeeklyData(mondays: string[], weekData: Record<string, WeekEntry> | null) {
+function useWeeklyData(mondays: string[], dayData: Record<string, DayEntry> | null) {
   return useMemo(() => {
-    if (!weekData) return [];
+    if (!dayData) return [];
     return mondays.map((monday) => {
-      const w = weekData[monday] ?? {};
-      const pl = calcWeekPL(w);
-      return { label: weekLabel(monday), ...pl };
+      const fri = new Date(monday + "T12:00:00"); fri.setDate(fri.getDate() + 6);
+      const friStr = fri.toISOString().slice(0, 10);
+      // sum all days in this week
+      const days = Object.values(dayData).filter((d) => d.id >= monday && d.id <= friStr);
+      const agg: Partial<DayEntry> = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, waste: 0, totalDelivery: 0, logisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, lunchMeals: 0 };
+      days.forEach((d) => { for (const k in agg) (agg as Record<string, number>)[k] += (d as unknown as Record<string, number>)[k] || 0; });
+      return { label: weekLabel(monday), ...calcWeekPL(agg) };
     });
-  }, [mondays, weekData]);
+  }, [mondays, dayData]);
 }
 
 export function Kpis() {
@@ -50,8 +54,9 @@ export function Kpis() {
 
   // Weekly data (last 12 weeks)
   const weekMondays = useMemo(() => lastMondays(12), []);
-  const weekData = useWeekEntries(weekMondays);
-  const weeklyChartData = useWeeklyData(weekMondays, weekData);
+  const w12From = weekMondays[0]; const w12To = (() => { const d = new Date(weekMondays[11] + "T12:00:00"); d.setDate(d.getDate() + 6); return d.toISOString().slice(0, 10); })();
+  const dayDataW = useDayEntries(w12From, w12To);
+  const weeklyChartData = useWeeklyData(weekMondays, dayDataW);
 
   // Yearly data (12 months)
   const months12 = useMemo(() => lastMonths(currentMonth(), 12), []);

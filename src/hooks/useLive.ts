@@ -101,14 +101,14 @@ export function useConfig() {
   return c;
 }
 
-export function useWeekEntries(mondays: string[]) {
+/** Subscribe to DayEntries for a date range [from, to] inclusive */
+export function useDayEntries(from: string, to: string) {
   const { cityId } = useAuth();
-  const key = mondays.join(",");
-  const [e, setE] = useState<Record<string, import("@/types").WeekEntry> | null>(null);
+  const [e, setE] = useState<Record<string, import("@/types").DayEntry> | null>(null);
   useEffect(() => {
-    if (!cityId) return;
-    return data.subscribeWeekEntries(cityId, key.split(","), setE);
-  }, [cityId, key]);
+    if (!cityId || !from || !to) return;
+    return data.subscribeDayEntries(cityId, [from, to], setE);
+  }, [cityId, from, to]);
   return e;
 }
 

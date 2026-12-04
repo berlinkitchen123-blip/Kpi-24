@@ -40,7 +40,7 @@ const Kpis = lazy(lazyRetry(() => import("@/features/kpi/Kpis").then((m) => ({ d
 const Approvals = lazy(lazyRetry(() => import("@/features/approvals/Approvals").then((m) => ({ default: m.Approvals }))));
 const Utilities = lazy(lazyRetry(() => import("@/features/utilities/Utilities").then((m) => ({ default: m.Utilities }))));
 const Financials = lazy(lazyRetry(() => import("@/features/financials/Financials").then((m) => ({ default: m.Financials }))));
-const WeeklyEntry = lazy(lazyRetry(() => import("@/features/financials/WeeklyEntry").then((m) => ({ default: m.WeeklyEntry }))));
+const DailyEntry = lazy(lazyRetry(() => import("@/features/financials/DailyEntry").then((m) => ({ default: m.DailyEntry }))));
 const Catering = lazy(lazyRetry(() => import("@/features/catering/Catering").then((m) => ({ default: m.Catering }))));
 const Fuel = lazy(lazyRetry(() => import("@/features/fuel/Fuel").then((m) => ({ default: m.Fuel }))));
 const Employees = lazy(lazyRetry(() => import("@/features/employees/Employees").then((m) => ({ default: m.Employees }))));
@@ -55,7 +55,7 @@ const SCREENS: Record<string, ReactElement> = {
   "/kpis": <Kpis />,
   "/approvals": <Approvals />,
   "/utilities": <Utilities />,
-  "/weekly-entry": <WeeklyEntry />,
+  "/daily-entry": <DailyEntry />,
   "/financials": <Financials />,
   "/catering": <Catering />,
   "/fuel": <Fuel />,

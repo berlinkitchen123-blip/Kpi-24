@@ -1,4 +1,4 @@
-import type { Budget, CateringEvent, City, CityConfig, Employee, Expense, MeterReading, NewExpense, Revenue, SyncState, Task, UtilityItem, WeekEntry } from "@/types";
+import type { Budget, CateringEvent, City, CityConfig, Employee, Expense, MeterReading, NewExpense, Revenue, SyncState, Task, UtilityItem, DayEntry } from "@/types";
 
 export type Unsubscribe = () => void;
 
@@ -41,8 +41,9 @@ export interface DataSource {
   subscribeConfig(cityId: string, cb: (c: CityConfig) => void): Unsubscribe;
   setConfig(cityId: string, c: CityConfig): Promise<void>;
 
-  subscribeWeekEntries(cityId: string, mondays: string[], cb: (m: Record<string, WeekEntry>) => void): Unsubscribe;
-  setWeekEntry(cityId: string, monday: string, e: Omit<WeekEntry, "id" | "updatedAt">): Promise<void>;
+  /** dates = sorted array of YYYY-MM-DD covering the range to subscribe */
+  subscribeDayEntries(cityId: string, dates: string[], cb: (m: Record<string, DayEntry>) => void): Unsubscribe;
+  setDayEntry(cityId: string, date: string, e: Omit<DayEntry, "id" | "updatedAt">): Promise<void>;
 
   subscribeCateringEvents(cityId: string, months: string[], cb: (e: CateringEvent[]) => void): Unsubscribe;
   setCateringEvent(cityId: string, e: Omit<CateringEvent, "id" | "createdAt"> & { id?: string }): Promise<string>;

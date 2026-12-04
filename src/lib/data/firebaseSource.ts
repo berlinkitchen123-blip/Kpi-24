@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import { fb } from "@/lib/firebase/config";
 import { blobToDataUrl } from "@/lib/image";
-import type { Budget, CateringEvent, City, Employee, Expense, MeterReading, Revenue, Task, UtilityItem, WeekEntry } from "@/types";
+import type { Budget, CateringEvent, City, Employee, Expense, MeterReading, Revenue, Task, UtilityItem, DayEntry } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 const iso = (v: unknown): string | null =>
@@ -116,11 +116,20 @@ export const firebaseSource: DataSource = {
     await setDoc(doc(fb().db, "cities", cityId, "config", "general"), c, { merge: true });
   },
 
-  subscribeWeekEntries(cityId, mondays, cb) {
-    return subscribeDocs<WeekEntry>(mondays.map((m) => [m, `cities/${cityId}/weekEntries/${m}`]), cb);
+  subscribeDayEntries(cityId, dates, cb) {
+    if (dates.length === 0) { cb({}); return () => {}; }
+    // Use a range query if dates form a contiguous range (saves listeners)
+    const { db } = fb();
+    const from = dates[0]; const to = dates[dates.length - 1];
+    const q = query(collection(db, "cities", cityId, "dayEntries"), where("id", ">=", from), where("id", "<=", to));
+    return onSnapshot(q, (snap) => {
+      const out: Record<string, DayEntry> = {};
+      snap.docs.forEach((d) => { out[d.id] = { ...(d.data() as DayEntry), id: d.id }; });
+      cb(out);
+    });
   },
-  async setWeekEntry(cityId, monday, e) {
-    await setDoc(doc(fb().db, "cities", cityId, "weekEntries", monday), { ...e, updatedAt: new Date().toISOString() }, { merge: true });
+  async setDayEntry(cityId, date, e) {
+    await setDoc(doc(fb().db, "cities", cityId, "dayEntries", date), { ...e, id: date, updatedAt: new Date().toISOString() }, { merge: true });
   },
 
   subscribeCateringEvents(cityId, months, cb) {
