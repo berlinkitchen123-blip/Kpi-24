@@ -101,6 +101,7 @@ export interface CityConfig {
 }
 
 export type ContractType = "fulltime" | "parttime" | "minijob" | "agency";
+export type EmployeeRole = "kitchen" | "logistics";
 
 export interface WorkingHours {
   mon: number; tue: number; wed: number; thu: number; fri: number; sat: number; sun: number;
@@ -111,6 +112,7 @@ export interface Employee {
   id: string;
   name: string;
   contractType: ContractType;
+  employeeRole: EmployeeRole; // kitchen → Kitchen Staff; logistics → Total Delivery
   monthlySalary: number; // gross EUR
   workingHours: WorkingHours;
   birthdate: string; // YYYY-MM-DD
