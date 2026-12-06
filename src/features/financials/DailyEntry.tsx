@@ -154,11 +154,24 @@ export function DailyEntry() {
       }
     }
 
-    // Logistics: today's entries only
+    // Logistics: today's entries only — keep individual lines for display
     const todayExps = allExps.filter((e) => e.date === date);
-    const ld = todayExps.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((s, e) => s + netOf(e), 0);
-    const lo = todayExps.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((s, e) => s + netOf(e), 0);
-    return { totalDelivery: Math.round((dailyFuel + ld) * 100) / 100, logisticsCost: Math.round(lo * 100) / 100, fillUpDate, dailyFuel, revenueDaysInPeriod };
+    const ldLines = todayExps.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory));
+    const loLines = todayExps.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory));
+    const ld = ldLines.reduce((s, e) => s + netOf(e), 0);
+    const lo = loLines.reduce((s, e) => s + netOf(e), 0);
+
+    // Fuel fill-up line for display
+    const fuelLine = allFuel.find((f) => f.date === fillUpDate);
+
+    return {
+      totalDelivery: Math.round((dailyFuel + ld) * 100) / 100,
+      logisticsCost: Math.round(lo * 100) / 100,
+      fillUpDate, dailyFuel, revenueDaysInPeriod,
+      fuelLine,       // the actual fill-up expense entry
+      ldLines,        // delivery logistics invoice lines (3rd-party delivery etc.)
+      loLines,        // other logistics invoice lines
+    };
   }, [recentExpenses, periodDayData, date]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const catMonth = date.slice(0, 7);
@@ -296,16 +309,25 @@ export function DailyEntry() {
                 disabled={!isManager} placeholder="0"
                 value={form.totalDelivery > 0 ? String(form.totalDelivery) : ""}
                 onChange={(e) => set("totalDelivery", e.target.value)} />
-              {autoDelivery.fillUpDate && !dayData?.[date] && (
+              {/* Fuel fill-up breakdown */}
+              {autoDelivery.fuelLine && (
                 <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
-                  Fuel {autoDelivery.dailyFuel > 0 ? fmtEur(autoDelivery.dailyFuel) + "/day" : "€0 (no revenue today)"} — fill-up {autoDelivery.fillUpDate} ÷ {autoDelivery.revenueDaysInPeriod} revenue day{autoDelivery.revenueDaysInPeriod !== 1 ? "s" : ""}
+                  ⛽ {autoDelivery.fuelLine.supplier || "Fuel"} — {fmtEur(autoDelivery.fuelLine.amount)} fill-up on {autoDelivery.fillUpDate} ÷ {autoDelivery.revenueDaysInPeriod} revenue days = {fmtEur(autoDelivery.dailyFuel)}/day
                 </p>
               )}
+              {/* Delivery logistics invoice lines */}
+              {autoDelivery.ldLines?.map((e) => (
+                <p key={e.id} className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
+                  🚚 {e.supplier || e.subcategory} — {fmtEur(netOf(e))} net ({e.subcategory})
+                </p>
+              ))}
             </div>
           </Field>
           <Field label="Catering Delivery (€)">
             <div className={catDelivery > 0 ? "rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800" : "rounded-lg border border-line bg-slate-50 px-3 py-2 text-sm text-muted"}>
-              {catDelivery > 0 ? `${fmtEur(catDelivery)} · auto from Catering Log` : "No catering delivery"}
+              {catDelivery > 0
+                ? dayCatering.map((e) => `${e.client}: ${fmtEur(e.deliveryCost)}`).filter((_, i) => dayCatering[i].deliveryCost > 0).join(" · ") || `${fmtEur(catDelivery)} · auto from Catering Log`
+                : "No catering delivery"}
             </div>
           </Field>
           <Field label="Other Logistics (€)">
@@ -314,9 +336,12 @@ export function DailyEntry() {
                 disabled={!isManager} placeholder="0"
                 value={form.logisticsCost > 0 ? String(form.logisticsCost) : ""}
                 onChange={(e) => set("logisticsCost", e.target.value)} />
-              {autoDelivery.logisticsCost > 0 && !dayData?.[date] && (
-                <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">Auto from Logistics expenses (tolls/parking/repairs)</p>
-              )}
+              {/* Other logistics invoice lines */}
+              {autoDelivery.loLines?.map((e) => (
+                <p key={e.id} className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
+                  📄 {e.supplier || e.subcategory} — {fmtEur(netOf(e))} net ({e.subcategory})
+                </p>
+              ))}
             </div>
           </Field>
 
