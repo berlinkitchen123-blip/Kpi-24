@@ -1,0 +1,47 @@
+name: NRW Daily Sync
+
+# Runs every weekday at 21:00 Berlin time (20:00 UTC in winter, 19:00 UTC in summer)
+# Also allows manual trigger from GitHub Actions tab
+on:
+  schedule:
+    - cron: "0 20 * * 1-5"   # Mon–Fri 21:00 Berlin (winter)
+  workflow_dispatch:
+    inputs:
+      sync_date:
+        description: "Date to sync (YYYY-MM-DD). Leave blank for today."
+        required: false
+        default: ""
+
+jobs:
+  sync:
+    name: Sync NRW data → Firestore
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: scripts/package.json
+
+      - name: Install dependencies
+        run: npm install
+        working-directory: scripts
+
+      - name: Run sync
+        env:
+          BB_DB_HOST:     "bellabona-ecommerce.ccs6xrohrm1e.eu-central-1.rds.amazonaws.com"
+          BB_DB_USER:     "Harsh"
+          BB_DB_PASSWORD: ${{ secrets.BB_DB_PASSWORD }}
+          BB_DB_NAME:     "bellabona"
+          NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          NRW_CITY_ID:    ${{ secrets.NRW_CITY_ID }}
+          SYNC_DATE:      ${{ github.event.inputs.sync_date }}
+        run: node sync-nrw.mjs
+        working-directory: scripts
