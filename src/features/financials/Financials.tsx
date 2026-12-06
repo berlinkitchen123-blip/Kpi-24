@@ -25,17 +25,20 @@ const v = (n: number | undefined) => n ?? 0;
  */
 import type { Employee as EmployeeType } from "@/types";
 
-/** Effective salary contribution for one employee in a period,
- *  prorated by working days if they started mid-period. */
+/** Effective salary contribution for one employee in a period.
+ *  Always prorated by working days (Mon–Fri) in the column vs the full month.
+ *  This ensures weekly columns show the correct slice of the monthly salary
+ *  (e.g. a 5-day week out of 23 working days → salary × 5/23), so the
+ *  Financial RS is correct for past, present AND future columns. */
 function effectiveSalary(emp: EmployeeType, from: string, to: string): number {
   if (!emp.active) return 0;
   const start = emp.startDate || "2000-01-01";
   if (start > to) return 0; // not started yet
-  if (start <= from) return emp.monthlySalary; // full period
-  // Started mid-period: prorate working days from start → to vs full month
   const monthWorkDays = workingDaysInMonth(from.slice(0, 7));
   if (monthWorkDays === 0) return 0;
-  const workedDays = workingDaysBetween(start, to);
+  // Clamp to effective start: if employee started after `from`, count from their start date
+  const effectiveFrom = start > from ? start : from;
+  const workedDays = workingDaysBetween(effectiveFrom, to);
   return Math.round(emp.monthlySalary * (workedDays / monthWorkDays) * 100) / 100;
 }
 
@@ -67,14 +70,14 @@ function sumDays(
   if (s.totalDelivery === 0 && (fuelTotal + logDelivery) > 0) s.totalDelivery = Math.round((fuelTotal + logDelivery) * 100) / 100;
   if (s.logisticsCost === 0 && logOther > 0) s.logisticsCost = Math.round(logOther * 100) / 100;
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
-
-  // Utilities auto from Utilities page — current month onwards only
-  if (utilityMonthlyTotal > 0 && s.utilitiesRent === 0 && from.slice(0, 7) >= currentMonth) {
-    const colDays = daysBetween(from, to);
-    const [y, mo] = from.split("-").map(Number);
-    const daysInMonth = new Date(y, mo, 0).getDate();
-    s.utilitiesRent = Math.round((utilityMonthlyTotal / daysInMonth) * colDays * 100) / 100;
+  // Utilities: monthly total prorated by Mon–Fri working days — same formula as kitchen staff.
+  // Applies to ALL months (past + future) so weekly/monthly views always show the full picture.
+  if (utilityMonthlyTotal > 0 && s.utilitiesRent === 0) {
+    const monthWorkDays = workingDaysInMonth(from.slice(0, 7));
+    if (monthWorkDays > 0) {
+      const colWorkDays = workingDaysBetween(from, to);
+      s.utilitiesRent = Math.round((utilityMonthlyTotal / monthWorkDays) * colWorkDays * 100) / 100;
+    }
   }
 
   // Kitchen staff from Employees (kitchen role) — start-date aware, all months
@@ -90,11 +93,6 @@ function sumDays(
   if (logTotal > 0) s.totalDelivery += Math.round(logTotal * 100) / 100;
 
   return s;
-}
-
-function daysBetween(from: string, to: string): number {
-  const a = new Date(from + "T12:00:00"), b = new Date(to + "T12:00:00");
-  return Math.round((b.getTime() - a.getTime()) / 86400000) + 1;
 }
 
 /** Count Mon–Fri days in a date range */

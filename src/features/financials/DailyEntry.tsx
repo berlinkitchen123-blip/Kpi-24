@@ -4,7 +4,8 @@
  * Data flows to Financials RS (weekly/monthly/yearly view).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Save, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Save, Loader2, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { getFunctions, httpsCallable } from "firebase/functions";
 import { Button, Card, Input } from "@/components/ui";
 import { Field, useToast } from "@/components/overlay";
 import { useAuth, usePermissions } from "@/hooks/useAuth";
@@ -55,37 +56,38 @@ export function DailyEntry() {
   const [date, setDate] = useState(todayIso());
   const dayData = useDayEntries(date, date);
 
-  // Utilities auto from Utilities page (monthly total prorated to daily)
+  // Utilities auto from Utilities page — prorated by working days (Mon–Fri), all months
   const utilityItems = useUtilityItems();
   const utilityMonthlyTotal = useMemo(
     () => (utilityItems ?? []).reduce((s, i) => s + i.monthlyCharge, 0),
     [utilityItems],
   );
   const autoUtilities = useMemo(() => {
-    const currentMonth = new Date().toISOString().slice(0, 7);
-    if (utilityMonthlyTotal <= 0 || date.slice(0, 7) < currentMonth) return null;
-    const [y, m] = date.split("-").map(Number);
-    const daysInMonth = new Date(y, m, 0).getDate();
-    const daily = Math.round((utilityMonthlyTotal / daysInMonth) * 100) / 100;
-    return { value: daily, monthlyTotal: utilityMonthlyTotal };
-  }, [utilityMonthlyTotal, date]);
-
-  // Kitchen staff auto from Employees page — Mon–Fri, current month onwards
-  const employees = useEmployees();
-  const staffMonthlyTotal = useMemo(
-    () => (employees ?? []).filter((e) => e.active).reduce((s, e) => s + e.monthlySalary, 0),
-    [employees],
-  );
-  const autoStaffFromEmployees = useMemo(() => {
-    const currentMonth = new Date().toISOString().slice(0, 7);
-    if (staffMonthlyTotal <= 0 || date.slice(0, 7) < currentMonth) return null;
-    const dow = new Date(date + "T12:00:00").getDay();
-    if (dow === 0 || dow === 6) return null; // weekend — no staff cost
-    // Count working days in this month
+    if (utilityMonthlyTotal <= 0) return null;
     const [y, m] = date.split("-").map(Number);
     const lastDay = new Date(y, m, 0).getDate();
     let workDays = 0;
     for (let d = 1; d <= lastDay; d++) { const day = new Date(y, m - 1, d).getDay(); if (day >= 1 && day <= 5) workDays++; }
+    if (workDays === 0) return null;
+    const daily = Math.round((utilityMonthlyTotal / workDays) * 100) / 100;
+    return { value: daily, monthlyTotal: utilityMonthlyTotal };
+  }, [utilityMonthlyTotal, date]);
+
+  // Kitchen staff auto from Employees page — Mon–Fri, all months
+  const employees = useEmployees();
+  const staffMonthlyTotal = useMemo(
+    () => (employees ?? []).filter((e) => e.active && (e.employeeRole ?? "kitchen") === "kitchen").reduce((s, e) => s + e.monthlySalary, 0),
+    [employees],
+  );
+  const autoStaffFromEmployees = useMemo(() => {
+    if (staffMonthlyTotal <= 0) return null;
+    const dow = new Date(date + "T12:00:00").getDay();
+    if (dow === 0 || dow === 6) return null; // weekend — no staff cost
+    const [y, m] = date.split("-").map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    let workDays = 0;
+    for (let d = 1; d <= lastDay; d++) { const day = new Date(y, m - 1, d).getDay(); if (day >= 1 && day <= 5) workDays++; }
+    if (workDays === 0) return null;
     return { value: Math.round((staffMonthlyTotal / workDays) * 100) / 100, monthlyTotal: staffMonthlyTotal };
   }, [staffMonthlyTotal, date]);
 
@@ -170,6 +172,37 @@ export function DailyEntry() {
   const [form, setForm] = useState<Form>(empty());
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+
+  /** Pull lunch + catering data from BB Production DB + Notion for this date */
+  const syncFromProduction = async () => {
+    if (!cityId || syncing) return;
+    setSyncing(true);
+    try {
+      const fn = httpsCallable<{ cityId: string; date: string }, {
+        date: string;
+        lunch: { lunchRevenue: number; lunchMeals: number; marketingCost: number };
+        catering: { synced: number; skipped: number };
+      }>(getFunctions(undefined, "europe-west3"), "syncNrwData");
+      const result = await fn({ cityId, date });
+      const { lunch, catering } = result.data;
+      // Update form with synced lunch fields (keep any manual overrides for other fields)
+      setForm((f) => ({
+        ...f,
+        lunchRevenue:  lunch.lunchRevenue,
+        lunchMeals:    lunch.lunchMeals,
+        marketingCost: f.marketingCost > 0
+          ? f.marketingCost + lunch.marketingCost  // add testing cost on top of existing
+          : lunch.marketingCost,
+      }));
+      setDirty(true);
+      toast(`Synced: ${lunch.lunchMeals} meals / €${lunch.lunchRevenue.toFixed(2)} revenue · ${catering.synced} catering events`);
+    } catch (err) {
+      toast(`Sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   useEffect(() => {
     const saved = dayData?.[date];
@@ -232,6 +265,10 @@ export function DailyEntry() {
           </div>
           <Button size="icon" variant="outline" onClick={() => setDate(shiftDay(date, 1))} disabled={isToday}><ChevronRight className="h-4 w-4" /></Button>
         </div>
+        <Button variant="outline" onClick={syncFromProduction} disabled={syncing} title="Pull lunch revenue + catering from BB Production DB & Notion">
+          {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+          {syncing ? "Syncing…" : "Sync"}
+        </Button>
         {isManager && (
           <Button onClick={save} disabled={saving || !dirty}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
