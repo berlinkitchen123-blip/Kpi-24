@@ -180,7 +180,9 @@ export function DailyEntry() {
     } else {
       // No saved entry — pre-fill recurring fields from month/week
       const f = empty();
-      if (autoDelivery.totalDelivery > 0) f.totalDelivery = autoDelivery.totalDelivery;
+      // Net delivery = full invoice − catering's share (catering is auto-added separately)
+      if (autoDelivery.totalDelivery > 0)
+        f.totalDelivery = Math.max(0, Math.round((autoDelivery.totalDelivery - catDelivery) * 100) / 100);
       if (autoDelivery.logisticsCost > 0) f.logisticsCost = autoDelivery.logisticsCost;
       if (autoUtilities) f.utilitiesRent = autoUtilities.value;
       if (autoStaffFromEmployees) f.kitchenStaffCost = autoStaffFromEmployees.value;
@@ -295,14 +297,29 @@ export function DailyEntry() {
                 disabled={!isManager} placeholder="0"
                 value={form.totalDelivery > 0 ? String(form.totalDelivery) : ""}
                 onChange={(e) => set("totalDelivery", e.target.value)} />
-              {autoDelivery.fillUpDate && !dayData?.[date] && (
+              {autoDelivery.totalDelivery > 0 && catDelivery > 0 && !dayData?.[date] && (
+                // Both invoice and catering delivery exist — show breakdown
+                <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
+                  Invoice {fmtEur(autoDelivery.totalDelivery)}
+                  {autoDelivery.fillUpDate ? ` (fuel fill-up ${autoDelivery.fillUpDate} ÷ ${autoDelivery.revenueDaysInPeriod} revenue days)` : ""}
+                  {" "}− Catering delivery {fmtEur(catDelivery)} = {fmtEur(Math.max(0, autoDelivery.totalDelivery - catDelivery))} here
+                </p>
+              )}
+              {autoDelivery.fillUpDate && catDelivery === 0 && !dayData?.[date] && (
+                // Only fuel/invoice, no catering delivery
                 <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
                   Fuel {autoDelivery.dailyFuel > 0 ? fmtEur(autoDelivery.dailyFuel) + "/day" : "€0 (no revenue today)"} — fill-up {autoDelivery.fillUpDate} ÷ {autoDelivery.revenueDaysInPeriod} revenue day{autoDelivery.revenueDaysInPeriod !== 1 ? "s" : ""}
                 </p>
               )}
+              {catDelivery > 0 && autoDelivery.totalDelivery === 0 && (
+                // Only catering delivery, no invoice
+                <p className="text-[11px] text-blue-700 bg-blue-50 rounded px-2 py-0.5">
+                  Catering delivery {fmtEur(catDelivery)} is auto from Catering Log — enter €0 here unless you have other deliveries
+                </p>
+              )}
               {catDelivery > 0 && (
                 <p className="text-[11px] text-blue-700 bg-blue-50 rounded px-2 py-0.5">
-                  + {fmtEur(catDelivery)} catering delivery (auto from Catering Log — do not enter again)
+                  + {fmtEur(catDelivery)} catering delivery added automatically (from Catering Log)
                 </p>
               )}
             </div>
