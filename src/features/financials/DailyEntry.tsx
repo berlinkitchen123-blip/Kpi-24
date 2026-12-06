@@ -4,8 +4,7 @@
  * Data flows to Financials RS (weekly/monthly/yearly view).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Save, Loader2, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { getFunctions, httpsCallable } from "firebase/functions";
+import { Save, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
 import { Field, useToast } from "@/components/overlay";
 import { useAuth, usePermissions } from "@/hooks/useAuth";
@@ -172,37 +171,6 @@ export function DailyEntry() {
   const [form, setForm] = useState<Form>(empty());
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-
-  /** Pull lunch + catering data from BB Production DB + Notion for this date */
-  const syncFromProduction = async () => {
-    if (!cityId || syncing) return;
-    setSyncing(true);
-    try {
-      const fn = httpsCallable<{ cityId: string; date: string }, {
-        date: string;
-        lunch: { lunchRevenue: number; lunchMeals: number; marketingCost: number };
-        catering: { synced: number; skipped: number };
-      }>(getFunctions(undefined, "europe-west3"), "syncNrwData");
-      const result = await fn({ cityId, date });
-      const { lunch, catering } = result.data;
-      // Update form with synced lunch fields (keep any manual overrides for other fields)
-      setForm((f) => ({
-        ...f,
-        lunchRevenue:  lunch.lunchRevenue,
-        lunchMeals:    lunch.lunchMeals,
-        marketingCost: f.marketingCost > 0
-          ? f.marketingCost + lunch.marketingCost  // add testing cost on top of existing
-          : lunch.marketingCost,
-      }));
-      setDirty(true);
-      toast(`Synced: ${lunch.lunchMeals} meals / €${lunch.lunchRevenue.toFixed(2)} revenue · ${catering.synced} catering events`);
-    } catch (err) {
-      toast(`Sync failed: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   useEffect(() => {
     const saved = dayData?.[date];
@@ -265,10 +233,6 @@ export function DailyEntry() {
           </div>
           <Button size="icon" variant="outline" onClick={() => setDate(shiftDay(date, 1))} disabled={isToday}><ChevronRight className="h-4 w-4" /></Button>
         </div>
-        <Button variant="outline" onClick={syncFromProduction} disabled={syncing} title="Pull lunch revenue + catering from BB Production DB & Notion">
-          {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          {syncing ? "Syncing…" : "Sync"}
-        </Button>
         {isManager && (
           <Button onClick={save} disabled={saving || !dirty}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
