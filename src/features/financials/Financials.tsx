@@ -60,7 +60,8 @@ function sumDays(
   const catDel = catEvents.reduce((acc, e) => acc + e.deliveryCost, 0);
   if (catRev > 0) s.cateringRevenue = catRev;
   if (catFC  > 0) s.cateringFoodCost = catFC;
-  if (catDel > 0 && s.totalDelivery === 0) s.totalDelivery = catDel;
+  // Catering delivery always added on top of manual — never double-counted.
+  s.totalDelivery += catDel;
 
   // Delivery & logistics auto from Expenses — always (all months)
   const rangeExp = expenses.filter((e) => e.date >= from && e.date <= to);

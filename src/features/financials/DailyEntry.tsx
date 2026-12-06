@@ -35,7 +35,8 @@ function calc(f: Form, catRevenue: number, catFC: number, catDelivery: number) {
   // Food cost % base includes marketing cost (per business requirement)
   const gm = totalRev - totalCOGS;
   const packPay = totalRev * PACK_RATE;
-  const useTotalDelivery = f.totalDelivery + (catDelivery > 0 && f.totalDelivery === 0 ? catDelivery : 0);
+  // Catering delivery is ALWAYS added on top of manual delivery — never enter it twice.
+  const useTotalDelivery = f.totalDelivery + catDelivery;
   const cm1 = gm - useTotalDelivery - f.logisticsCost - packPay;
   const cm2 = cm1 - f.kitchenStaffCost - f.utilitiesRent;
   return { totalRev, totalCOGS, gm, packPay, cm1, cm2, useCatRev, useCatFC };
@@ -297,6 +298,11 @@ export function DailyEntry() {
               {autoDelivery.fillUpDate && !dayData?.[date] && (
                 <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
                   Fuel {autoDelivery.dailyFuel > 0 ? fmtEur(autoDelivery.dailyFuel) + "/day" : "€0 (no revenue today)"} — fill-up {autoDelivery.fillUpDate} ÷ {autoDelivery.revenueDaysInPeriod} revenue day{autoDelivery.revenueDaysInPeriod !== 1 ? "s" : ""}
+                </p>
+              )}
+              {catDelivery > 0 && (
+                <p className="text-[11px] text-blue-700 bg-blue-50 rounded px-2 py-0.5">
+                  + {fmtEur(catDelivery)} catering delivery (auto from Catering Log — do not enter again)
                 </p>
               )}
             </div>
