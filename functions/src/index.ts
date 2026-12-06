@@ -46,3 +46,5 @@ export const setUserRole = onCall<{ email: string; cityId: string; role: Role | 
 //   alerts/      – 80 % / 100 % budget, temp-food spikes, receipts    (Phase 5)
 //   month-close/ – lock month, generate report                         (Phase 5)
 //   kpi-calc/    – write cities/{cityId}/kpi/{YYYY-MM} snapshots       (Phase 3)
+
+

@@ -55,37 +55,38 @@ export function DailyEntry() {
   const [date, setDate] = useState(todayIso());
   const dayData = useDayEntries(date, date);
 
-  // Utilities auto from Utilities page (monthly total prorated to daily)
+  // Utilities auto from Utilities page — prorated by working days (Mon–Fri), all months
   const utilityItems = useUtilityItems();
   const utilityMonthlyTotal = useMemo(
     () => (utilityItems ?? []).reduce((s, i) => s + i.monthlyCharge, 0),
     [utilityItems],
   );
   const autoUtilities = useMemo(() => {
-    const currentMonth = new Date().toISOString().slice(0, 7);
-    if (utilityMonthlyTotal <= 0 || date.slice(0, 7) < currentMonth) return null;
-    const [y, m] = date.split("-").map(Number);
-    const daysInMonth = new Date(y, m, 0).getDate();
-    const daily = Math.round((utilityMonthlyTotal / daysInMonth) * 100) / 100;
-    return { value: daily, monthlyTotal: utilityMonthlyTotal };
-  }, [utilityMonthlyTotal, date]);
-
-  // Kitchen staff auto from Employees page — Mon–Fri, current month onwards
-  const employees = useEmployees();
-  const staffMonthlyTotal = useMemo(
-    () => (employees ?? []).filter((e) => e.active).reduce((s, e) => s + e.monthlySalary, 0),
-    [employees],
-  );
-  const autoStaffFromEmployees = useMemo(() => {
-    const currentMonth = new Date().toISOString().slice(0, 7);
-    if (staffMonthlyTotal <= 0 || date.slice(0, 7) < currentMonth) return null;
-    const dow = new Date(date + "T12:00:00").getDay();
-    if (dow === 0 || dow === 6) return null; // weekend — no staff cost
-    // Count working days in this month
+    if (utilityMonthlyTotal <= 0) return null;
     const [y, m] = date.split("-").map(Number);
     const lastDay = new Date(y, m, 0).getDate();
     let workDays = 0;
     for (let d = 1; d <= lastDay; d++) { const day = new Date(y, m - 1, d).getDay(); if (day >= 1 && day <= 5) workDays++; }
+    if (workDays === 0) return null;
+    const daily = Math.round((utilityMonthlyTotal / workDays) * 100) / 100;
+    return { value: daily, monthlyTotal: utilityMonthlyTotal };
+  }, [utilityMonthlyTotal, date]);
+
+  // Kitchen staff auto from Employees page — Mon–Fri, all months
+  const employees = useEmployees();
+  const staffMonthlyTotal = useMemo(
+    () => (employees ?? []).filter((e) => e.active && (e.employeeRole ?? "kitchen") === "kitchen").reduce((s, e) => s + e.monthlySalary, 0),
+    [employees],
+  );
+  const autoStaffFromEmployees = useMemo(() => {
+    if (staffMonthlyTotal <= 0) return null;
+    const dow = new Date(date + "T12:00:00").getDay();
+    if (dow === 0 || dow === 6) return null; // weekend — no staff cost
+    const [y, m] = date.split("-").map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    let workDays = 0;
+    for (let d = 1; d <= lastDay; d++) { const day = new Date(y, m - 1, d).getDay(); if (day >= 1 && day <= 5) workDays++; }
+    if (workDays === 0) return null;
     return { value: Math.round((staffMonthlyTotal / workDays) * 100) / 100, monthlyTotal: staffMonthlyTotal };
   }, [staffMonthlyTotal, date]);
 
