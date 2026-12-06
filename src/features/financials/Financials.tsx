@@ -51,31 +51,39 @@ function sumDays(
   from: string,
   to: string,
 ) {
-  const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, waste: 0, totalDelivery: 0, logisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0 };
-  days.forEach((d) => { for (const k in s) (s as Record<string, number>)[k] += v((d as unknown as Record<string, number>)[k]); });
+  // lunchDelivery = fuel + logistics invoices (from DayEntry + Expenses)
+  // cateringDelivery = from CateringEvents (always separate, never stored in DayEntry)
+  const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, waste: 0, lunchDelivery: 0, cateringDelivery: 0, logisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0 };
+  // Sum DayEntry fields — totalDelivery in DayEntry maps to lunchDelivery here
+  days.forEach((d) => {
+    s.lunchRevenue    += v((d as unknown as Record<string,number>).lunchRevenue);
+    s.cateringRevenue += v((d as unknown as Record<string,number>).cateringRevenue);
+    s.otherRevenue    += v((d as unknown as Record<string,number>).otherRevenue);
+    s.lunchFoodCost   += v((d as unknown as Record<string,number>).lunchFoodCost);
+    s.cateringFoodCost+= v((d as unknown as Record<string,number>).cateringFoodCost);
+    s.waste           += v((d as unknown as Record<string,number>).waste);
+    s.lunchDelivery   += v((d as unknown as Record<string,number>).totalDelivery); // DayEntry.totalDelivery = lunch only
+    s.logisticsCost   += v((d as unknown as Record<string,number>).logisticsCost);
+    s.kitchenStaffCost+= v((d as unknown as Record<string,number>).kitchenStaffCost);
+    s.utilitiesRent   += v((d as unknown as Record<string,number>).utilitiesRent);
+    s.marketingCost   += v((d as unknown as Record<string,number>).marketingCost);
+    s.lunchMeals      += v((d as unknown as Record<string,number>).lunchMeals);
+  });
 
-  // Catering overrides
+  // Catering figures — always from CateringEvents (never stored in DayEntry)
   const catRev = catEvents.reduce((acc, e) => acc + e.netRevenue, 0);
   const catFC  = catEvents.reduce((acc, e) => acc + e.foodCost, 0);
   const catDel = catEvents.reduce((acc, e) => acc + e.deliveryCost, 0);
   if (catRev > 0) s.cateringRevenue = catRev;
   if (catFC  > 0) s.cateringFoodCost = catFC;
-  // Smart catering delivery merge — avoids double-counting old saved data:
-  // • manual >= catDel → manual was saved as GROSS (includes catering), keep it
-  // • manual <  catDel → manual was saved as NET (catering subtracted), add it back
-  // • manual == 0      → no manual entry, use catering delivery directly
-  if (catDel > 0) {
-    s.totalDelivery = s.totalDelivery >= catDel
-      ? s.totalDelivery           // gross: already includes catering
-      : s.totalDelivery + catDel; // net: add catering on top
-  }
+  s.cateringDelivery = Math.round(catDel * 100) / 100;
 
-  // Delivery & logistics auto from Expenses — always (all months)
+  // Lunch delivery from Expenses (fuel + logistics invoices) — fills if not already in DayEntry
   const rangeExp = expenses.filter((e) => e.date >= from && e.date <= to);
-  const fuelTotal = rangeExp.filter((e) => e.category === "fuel").reduce((acc, e) => acc + netOf(e), 0);
+  const fuelTotal   = rangeExp.filter((e) => e.category === "fuel").reduce((acc, e) => acc + netOf(e), 0);
   const logDelivery = rangeExp.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + netOf(e), 0);
-  const logOther = rangeExp.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + netOf(e), 0);
-  if (s.totalDelivery === 0 && (fuelTotal + logDelivery) > 0) s.totalDelivery = Math.round((fuelTotal + logDelivery) * 100) / 100;
+  const logOther    = rangeExp.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + netOf(e), 0);
+  if (s.lunchDelivery === 0 && (fuelTotal + logDelivery) > 0) s.lunchDelivery = Math.round((fuelTotal + logDelivery) * 100) / 100;
   if (s.logisticsCost === 0 && logOther > 0) s.logisticsCost = Math.round(logOther * 100) / 100;
 
   // Utilities: each item only applies from its own createdAt month onwards.
@@ -101,10 +109,10 @@ function sumDays(
     if (total > 0) s.kitchenStaffCost = Math.round(total * 100) / 100;
   }
 
-  // Logistics staff → adds to Total Delivery — start-date aware
+  // Logistics staff → adds to Lunch Delivery — start-date aware
   const logisticsStaff = employees.filter((e) => e.employeeRole === "logistics");
   const logTotal = logisticsStaff.reduce((acc, e) => acc + effectiveSalary(e, from, to), 0);
-  if (logTotal > 0) s.totalDelivery += Math.round(logTotal * 100) / 100;
+  if (logTotal > 0) s.lunchDelivery += Math.round(logTotal * 100) / 100;
 
   return s;
 }
@@ -125,22 +133,22 @@ function workingDaysInMonth(monthStr: string): number {
 }
 
 function pl(s: ReturnType<typeof sumDays>) {
-  const totalRev = s.lunchRevenue + s.cateringRevenue + s.otherRevenue;
+  const totalRev  = s.lunchRevenue + s.cateringRevenue + s.otherRevenue;
   const totalCOGS = s.lunchFoodCost + s.cateringFoodCost + s.waste;
-  const gm = totalRev - totalCOGS;
-  const packPay = totalRev * PACK_RATE;
-  const cm1 = gm - s.totalDelivery - s.logisticsCost - packPay;
-  const cm2 = cm1 - s.kitchenStaffCost - s.utilitiesRent;
+  const gm        = totalRev - totalCOGS;
+  const packPay   = totalRev * PACK_RATE;
+  const delivTot  = s.lunchDelivery + s.cateringDelivery + s.logisticsCost;
+  const cm1       = gm - delivTot - packPay;
+  const cm2       = cm1 - s.kitchenStaffCost - s.utilitiesRent;
   return {
     ...s, totalRev, totalCOGS,
-    fcPct: (totalRev + s.marketingCost) > 0 ? totalCOGS / (totalRev + s.marketingCost) : null,
-    gm, gmPct: totalRev > 0 ? gm / totalRev : null,
-    delivTot: s.totalDelivery + s.logisticsCost,
-    delivPct: totalRev > 0 ? (s.totalDelivery + s.logisticsCost) / totalRev : null,
-    packPay, packPct: totalRev > 0 ? packPay / totalRev : null,
-    cm1, cm1Pct: totalRev > 0 ? cm1 / totalRev : null,
-    staffPct: totalRev > 0 ? s.kitchenStaffCost / totalRev : null,
-    cm2, cm2Pct: totalRev > 0 ? cm2 / totalRev : null,
+    fcPct:     (totalRev + s.marketingCost) > 0 ? totalCOGS / (totalRev + s.marketingCost) : null,
+    gm,        gmPct:    totalRev > 0 ? gm / totalRev : null,
+    delivTot,  delivPct: totalRev > 0 ? delivTot / totalRev : null,
+    packPay,   packPct:  totalRev > 0 ? packPay / totalRev : null,
+    cm1,       cm1Pct:   totalRev > 0 ? cm1 / totalRev : null,
+    staffPct:            totalRev > 0 ? s.kitchenStaffCost / totalRev : null,
+    cm2,       cm2Pct:   totalRev > 0 ? cm2 / totalRev : null,
     revPerMeal: s.lunchMeals > 0 ? totalRev / s.lunchMeals : null,
   };
 }
@@ -213,7 +221,8 @@ const ROWS: RowDef[] = [
   { label: "Gross Margin", kind: "val", getVal: (c) => c.gm, bold: true },
   { label: "   Gross Margin %", kind: "pct", getVal: (c) => c.gmPct, sub: true },
   { label: "DELIVERY & LOGISTICS", kind: "section" },
-  { label: "Total Delivery", kind: "val", getVal: (c) => c.totalDelivery },
+  { label: "Lunch delivery", kind: "val", getVal: (c) => c.lunchDelivery },
+  { label: "Catering delivery", kind: "val", getVal: (c) => c.cateringDelivery },
   { label: "Other Logistics", kind: "val", getVal: (c) => c.logisticsCost },
   { label: "   Delivery %", kind: "pct", getVal: (c) => c.delivPct, sub: true },
   { label: "Payment & Packaging (3%)", kind: "val", getVal: (c) => c.packPay, sub: true },
