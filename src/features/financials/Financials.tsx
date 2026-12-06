@@ -60,8 +60,15 @@ function sumDays(
   const catDel = catEvents.reduce((acc, e) => acc + e.deliveryCost, 0);
   if (catRev > 0) s.cateringRevenue = catRev;
   if (catFC  > 0) s.cateringFoodCost = catFC;
-  // Catering delivery always added on top of manual — never double-counted.
-  s.totalDelivery += catDel;
+  // Smart catering delivery merge — avoids double-counting old saved data:
+  // • manual >= catDel → manual was saved as GROSS (includes catering), keep it
+  // • manual <  catDel → manual was saved as NET (catering subtracted), add it back
+  // • manual == 0      → no manual entry, use catering delivery directly
+  if (catDel > 0) {
+    s.totalDelivery = s.totalDelivery >= catDel
+      ? s.totalDelivery           // gross: already includes catering
+      : s.totalDelivery + catDel; // net: add catering on top
+  }
 
   // Delivery & logistics auto from Expenses — always (all months)
   const rangeExp = expenses.filter((e) => e.date >= from && e.date <= to);
