@@ -7,7 +7,7 @@ import { Card } from "@/components/ui";
 import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees, useAllExpenses } from "@/hooks/useLive";
 import { cn, fmtEur, fmtPct } from "@/lib/format";
 import { weekMonday } from "@/lib/kpi";
-import type { CateringEvent, DayEntry, Expense } from "@/types";
+import type { CateringEvent, DayEntry, Expense, UtilityItem } from "@/types";
 
 // Logistics subcategories → Total Delivery vs Other Logistics
 const DELIVERY_SUBS = ["Vehicle lease", "Vehicle rental", "3rd-party delivery"];
@@ -46,7 +46,7 @@ function sumDays(
   days: DayEntry[],
   catEvents: CateringEvent[],
   expenses: Expense[],
-  utilityMonthlyTotal: number,
+  utilityItems: UtilityItem[],
   employees: EmployeeType[],
   from: string,
   to: string,
@@ -70,13 +70,19 @@ function sumDays(
   if (s.totalDelivery === 0 && (fuelTotal + logDelivery) > 0) s.totalDelivery = Math.round((fuelTotal + logDelivery) * 100) / 100;
   if (s.logisticsCost === 0 && logOther > 0) s.logisticsCost = Math.round(logOther * 100) / 100;
 
-  // Utilities: monthly total prorated by Mon–Fri working days — same formula as kitchen staff.
-  // Applies to ALL months (past + future) so weekly/monthly views always show the full picture.
-  if (utilityMonthlyTotal > 0 && s.utilitiesRent === 0) {
-    const monthWorkDays = workingDaysInMonth(from.slice(0, 7));
-    if (monthWorkDays > 0) {
-      const colWorkDays = workingDaysBetween(from, to);
-      s.utilitiesRent = Math.round((utilityMonthlyTotal / monthWorkDays) * colWorkDays * 100) / 100;
+  // Utilities: each item only applies from its own createdAt month onwards.
+  // Prorated by Mon–Fri working days — same formula as kitchen staff.
+  if (s.utilitiesRent === 0) {
+    const colMonth = from.slice(0, 7);
+    const activeTotal = utilityItems
+      .filter((u) => (u.createdAt ?? "").slice(0, 7) <= colMonth)
+      .reduce((acc, u) => acc + u.monthlyCharge, 0);
+    if (activeTotal > 0) {
+      const monthWorkDays = workingDaysInMonth(colMonth);
+      if (monthWorkDays > 0) {
+        const colWorkDays = workingDaysBetween(from, to);
+        s.utilitiesRent = Math.round((activeTotal / monthWorkDays) * colWorkDays * 100) / 100;
+      }
     }
   }
 
@@ -237,10 +243,6 @@ export function Financials() {
   const dayData = useDayEntries(rangeFrom, rangeTo);
   const allExpenses = useAllExpenses();
   const utilityItems = useUtilityItems();
-  const utilityMonthlyTotal = useMemo(
-    () => (utilityItems ?? []).reduce((s, i) => s + i.monthlyCharge, 0),
-    [utilityItems],
-  );
   const employees = useEmployees();
 
   // Fetch catering events for the same range
@@ -261,17 +263,17 @@ export function Financials() {
       const days = Object.values(dayData).filter((d) => d.id >= from && d.id <= to);
       const cats = (cateringEvents ?? []).filter((e) => e.date >= from && e.date <= to);
       const exps = (allExpenses ?? []).filter((e) => e.date >= from && e.date <= to);
-      return pl(sumDays(days, cats, exps, utilityMonthlyTotal, employees ?? [], from, to));
+      return pl(sumDays(days, cats, exps, utilityItems ?? [], employees ?? [], from, to));
     });
-  }, [cols, dayData, cateringEvents, allExpenses, utilityMonthlyTotal, employees]);
+  }, [cols, dayData, cateringEvents, allExpenses, utilityItems, employees]);
 
   // Total column
   const total = useMemo(() => {
     const allDays = Object.values(dayData ?? {}).filter((d) => d.id >= rangeFrom && d.id <= rangeTo);
     const allCats = (cateringEvents ?? []).filter((e) => e.date >= rangeFrom && e.date <= rangeTo);
     const rangeExps = (allExpenses ?? []).filter((e) => e.date >= rangeFrom && e.date <= rangeTo);
-    return pl(sumDays(allDays, allCats, rangeExps, utilityMonthlyTotal, employees ?? [], rangeFrom, rangeTo));
-  }, [dayData, cateringEvents, allExpenses, utilityMonthlyTotal, employees, rangeFrom, rangeTo]);
+    return pl(sumDays(allDays, allCats, rangeExps, utilityItems ?? [], employees ?? [], rangeFrom, rangeTo));
+  }, [dayData, cateringEvents, allExpenses, utilityItems, employees, rangeFrom, rangeTo]);
 
   return (
     <div className="mx-auto max-w-full space-y-4">

@@ -55,22 +55,22 @@ export function DailyEntry() {
   const [date, setDate] = useState(todayIso());
   const dayData = useDayEntries(date, date);
 
-  // Utilities auto from Utilities page — prorated by working days (Mon–Fri), all months
+  // Utilities auto from Utilities page — each item only from its own createdAt month,
+  // prorated by Mon–Fri working days.
   const utilityItems = useUtilityItems();
-  const utilityMonthlyTotal = useMemo(
-    () => (utilityItems ?? []).reduce((s, i) => s + i.monthlyCharge, 0),
-    [utilityItems],
-  );
   const autoUtilities = useMemo(() => {
-    if (utilityMonthlyTotal <= 0) return null;
+    const colMonth = date.slice(0, 7);
+    const activeTotal = (utilityItems ?? [])
+      .filter((u) => (u.createdAt ?? "").slice(0, 7) <= colMonth)
+      .reduce((s, u) => s + u.monthlyCharge, 0);
+    if (activeTotal <= 0) return null;
     const [y, m] = date.split("-").map(Number);
     const lastDay = new Date(y, m, 0).getDate();
     let workDays = 0;
     for (let d = 1; d <= lastDay; d++) { const day = new Date(y, m - 1, d).getDay(); if (day >= 1 && day <= 5) workDays++; }
     if (workDays === 0) return null;
-    const daily = Math.round((utilityMonthlyTotal / workDays) * 100) / 100;
-    return { value: daily, monthlyTotal: utilityMonthlyTotal };
-  }, [utilityMonthlyTotal, date]);
+    return { value: Math.round((activeTotal / workDays) * 100) / 100, monthlyTotal: activeTotal };
+  }, [utilityItems, date]);
 
   // Kitchen staff auto from Employees page — Mon–Fri, all months
   const employees = useEmployees();
