@@ -185,6 +185,9 @@ export function DailyEntry() {
   const [form, setForm] = useState<Form>(empty());
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Logistics include/exclude toggles (UI only, not saved to Firestore)
+  const [inclInternal, setInclInternal] = useState(true); // fuel + vehicle
+  const [inclExternal, setInclExternal] = useState(true); // 3rd-party invoices
 
   useEffect(() => {
     const saved = dayData?.[date];
@@ -193,9 +196,14 @@ export function DailyEntry() {
     } else {
       // No saved entry — pre-fill recurring fields from month/week
       const f = empty();
-      // Lunch delivery = invoice total − catering events' share
-      if (autoDelivery.totalDelivery > 0)
-        f.totalDelivery = Math.max(0, Math.round((autoDelivery.totalDelivery - catDelivery) * 100) / 100);
+      // Lunch delivery = selected invoice types total − catering events' share
+      const internalAmt = inclInternal ? autoDelivery.dailyFuel : 0;
+      const externalAmt = inclExternal
+        ? (autoDelivery.ldLines ?? []).reduce((s, e) => s + netOf(e), 0)
+        : 0;
+      const selectedTotal = Math.round((internalAmt + externalAmt) * 100) / 100;
+      if (selectedTotal > 0)
+        f.totalDelivery = Math.max(0, Math.round((selectedTotal - catDelivery) * 100) / 100);
       if (autoDelivery.logisticsCost > 0) f.logisticsCost = autoDelivery.logisticsCost;
       if (autoUtilities) f.utilitiesRent = autoUtilities.value;
       if (autoStaffFromEmployees) f.kitchenStaffCost = autoStaffFromEmployees.value;
@@ -203,7 +211,7 @@ export function DailyEntry() {
       setForm(f);
     }
     setDirty(false);
-  }, [date, JSON.stringify(dayData), JSON.stringify(autoUtilities), JSON.stringify(autoStaff)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [date, inclInternal, inclExternal, JSON.stringify(dayData), JSON.stringify(autoUtilities), JSON.stringify(autoStaff)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (k: keyof Form, val: string) => { setForm((f) => ({ ...f, [k]: p(val) })); setDirty(true); };
 
@@ -306,6 +314,19 @@ export function DailyEntry() {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Lunch Delivery (€)">
             <div className="space-y-1">
+              {/* Internal / External toggles */}
+              <div className="flex gap-2">
+                <button type="button"
+                  onClick={() => setInclInternal((v) => !v)}
+                  className={`text-[11px] px-2 py-0.5 rounded-full border font-medium transition-colors ${inclInternal ? "bg-green-100 border-green-400 text-green-800" : "bg-slate-100 border-slate-300 text-slate-400 line-through"}`}>
+                  ⛽ Internal
+                </button>
+                <button type="button"
+                  onClick={() => setInclExternal((v) => !v)}
+                  className={`text-[11px] px-2 py-0.5 rounded-full border font-medium transition-colors ${inclExternal ? "bg-green-100 border-green-400 text-green-800" : "bg-slate-100 border-slate-300 text-slate-400 line-through"}`}>
+                  🚚 External
+                </button>
+              </div>
               <Input className="bg-yellow-50 border-yellow-300 focus:border-brand" inputMode="decimal"
                 disabled={!isManager} placeholder="0"
                 value={form.totalDelivery > 0 ? String(form.totalDelivery) : ""}
