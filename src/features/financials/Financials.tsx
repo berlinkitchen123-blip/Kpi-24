@@ -149,7 +149,7 @@ function pl(s: ReturnType<typeof sumDays>) {
     cm1,       cm1Pct:   totalRev > 0 ? cm1 / totalRev : null,
     staffPct:            totalRev > 0 ? s.kitchenStaffCost / totalRev : null,
     cm2,       cm2Pct:   totalRev > 0 ? cm2 / totalRev : null,
-    revPerMeal: s.lunchMeals > 0 ? totalRev / s.lunchMeals : null,
+    revPerMeal: s.lunchMeals > 0 ? s.lunchRevenue / s.lunchMeals : null, // lunch revenue only
   };
 }
 type PL = ReturnType<typeof pl>;
