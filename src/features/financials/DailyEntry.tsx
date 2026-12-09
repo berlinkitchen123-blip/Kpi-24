@@ -193,8 +193,9 @@ export function DailyEntry() {
     } else {
       // No saved entry — pre-fill recurring fields from month/week
       const f = empty();
-      // Lunch delivery = fuel + logistics invoices only (catering delivery is fully separate)
-      if (autoDelivery.totalDelivery > 0) f.totalDelivery = autoDelivery.totalDelivery;
+      // Lunch delivery = invoice total − catering events' share
+      if (autoDelivery.totalDelivery > 0)
+        f.totalDelivery = Math.max(0, Math.round((autoDelivery.totalDelivery - catDelivery) * 100) / 100);
       if (autoDelivery.logisticsCost > 0) f.logisticsCost = autoDelivery.logisticsCost;
       if (autoUtilities) f.utilitiesRent = autoUtilities.value;
       if (autoStaffFromEmployees) f.kitchenStaffCost = autoStaffFromEmployees.value;
@@ -309,18 +310,24 @@ export function DailyEntry() {
                 disabled={!isManager} placeholder="0"
                 value={form.totalDelivery > 0 ? String(form.totalDelivery) : ""}
                 onChange={(e) => set("totalDelivery", e.target.value)} />
-              {/* Fuel fill-up breakdown */}
+              {/* Invoice breakdown + catering subtraction */}
               {autoDelivery.fuelLine && (
                 <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
                   ⛽ {autoDelivery.fuelLine.supplier || "Fuel"} — {fmtEur(autoDelivery.fuelLine.amount)} fill-up on {autoDelivery.fillUpDate} ÷ {autoDelivery.revenueDaysInPeriod} revenue days = {fmtEur(autoDelivery.dailyFuel)}/day
                 </p>
               )}
-              {/* Delivery logistics invoice lines */}
               {autoDelivery.ldLines?.map((e) => (
                 <p key={e.id} className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
                   🚚 {e.supplier || e.subcategory} — {fmtEur(netOf(e))} net ({e.subcategory})
                 </p>
               ))}
+              {catDelivery > 0 && autoDelivery.totalDelivery > 0 && (
+                <p className="text-[11px] text-orange-700 bg-orange-50 rounded px-2 py-0.5">
+                  Invoice {fmtEur(autoDelivery.totalDelivery)} −{" "}
+                  {dayCatering.filter(e => e.deliveryCost > 0).map(e => `${e.client} ${fmtEur(e.deliveryCost)}`).join(" + ")}{" "}
+                  = {fmtEur(Math.max(0, autoDelivery.totalDelivery - catDelivery))} lunch
+                </p>
+              )}
             </div>
           </Field>
           <Field label="Catering Delivery (€)">
