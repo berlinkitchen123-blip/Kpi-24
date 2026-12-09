@@ -11,7 +11,7 @@ import type { CateringEvent, DayEntry, Expense, UtilityItem } from "@/types";
 
 // Logistics subcategories → Total Delivery vs Other Logistics
 const DELIVERY_SUBS = ["Vehicle lease", "Vehicle rental", "3rd-party delivery"];
-const netOf = (e: Expense) => e.vatRate > 0 ? e.amount / (1 + e.vatRate / 100) : e.amount;
+
 
 type Period = "weekly" | "monthly" | "yearly";
 const PACK_RATE = 0.03;
@@ -80,9 +80,9 @@ function sumDays(
 
   // Lunch delivery from Expenses (fuel + logistics invoices) — fills if not already in DayEntry
   const rangeExp = expenses.filter((e) => e.date >= from && e.date <= to);
-  const fuelTotal   = rangeExp.filter((e) => e.category === "fuel").reduce((acc, e) => acc + netOf(e), 0);
-  const logDelivery = rangeExp.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + netOf(e), 0);
-  const logOther    = rangeExp.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + netOf(e), 0);
+  const fuelTotal   = rangeExp.filter((e) => e.category === "fuel").reduce((acc, e) => acc + e.amount, 0);
+  const logDelivery = rangeExp.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + e.amount, 0);
+  const logOther    = rangeExp.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + e.amount, 0);
   if (s.lunchDelivery === 0 && (fuelTotal + logDelivery) > 0) s.lunchDelivery = Math.round((fuelTotal + logDelivery) * 100) / 100;
   if (s.logisticsCost === 0 && logOther > 0) s.logisticsCost = Math.round(logOther * 100) / 100;
 
