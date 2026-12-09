@@ -108,7 +108,6 @@ export function DailyEntry() {
   // DayEntries for the period — to count revenue days for fuel spread
   const periodDayData = useDayEntries(ninetyDaysAgo, date);
   const DELIVERY_SUBS = ["Vehicle lease", "Vehicle rental", "3rd-party delivery"];
-  const netOf = (e: { amount: number; vatRate: number }) => e.vatRate > 0 ? e.amount / (1 + e.vatRate / 100) : e.amount;
   const autoDelivery = useMemo(() => {
     const allExps = recentExpenses ?? [];
     const allDayData = periodDayData ?? {};
@@ -149,7 +148,7 @@ export function DailyEntry() {
           d.setDate(d.getDate() + 1);
         }
         revenueDaysInPeriod = count;
-        if (count > 0) dailyFuel = Math.round(netOf(allFuel[i]) / count * 100) / 100;
+        if (count > 0) dailyFuel = Math.round(allFuel[i].amount / count * 100) / 100;
         break;
       }
     }
@@ -158,8 +157,8 @@ export function DailyEntry() {
     const todayExps = allExps.filter((e) => e.date === date);
     const ldLines = todayExps.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory));
     const loLines = todayExps.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory));
-    const ld = ldLines.reduce((s, e) => s + netOf(e), 0);
-    const lo = loLines.reduce((s, e) => s + netOf(e), 0);
+    const ld = ldLines.reduce((s, e) => s + e.amount, 0);
+    const lo = loLines.reduce((s, e) => s + e.amount, 0);
 
     // Fuel fill-up line for display
     const fuelLine = allFuel.find((f) => f.date === fillUpDate);
@@ -199,7 +198,7 @@ export function DailyEntry() {
       // Lunch delivery = selected invoice types total − catering events' share
       const internalAmt = inclInternal ? autoDelivery.dailyFuel : 0;
       const externalAmt = inclExternal
-        ? (autoDelivery.ldLines ?? []).reduce((s, e) => s + netOf(e), 0)
+        ? (autoDelivery.ldLines ?? []).reduce((s, e) => s + e.amount, 0)
         : 0;
       const selectedTotal = Math.round((internalAmt + externalAmt) * 100) / 100;
       if (selectedTotal > 0)
@@ -339,7 +338,7 @@ export function DailyEntry() {
               )}
               {autoDelivery.ldLines?.map((e) => (
                 <p key={e.id} className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
-                  🚚 {e.supplier || e.subcategory} — {fmtEur(netOf(e))} net ({e.subcategory})
+                  🚚 {e.supplier || e.subcategory} — {fmtEur(e.amount)} ({e.subcategory})
                 </p>
               ))}
               {catDelivery > 0 && autoDelivery.totalDelivery > 0 && (
@@ -367,7 +366,7 @@ export function DailyEntry() {
               {/* Other logistics invoice lines */}
               {autoDelivery.loLines?.map((e) => (
                 <p key={e.id} className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
-                  📄 {e.supplier || e.subcategory} — {fmtEur(netOf(e))} net ({e.subcategory})
+                  📄 {e.supplier || e.subcategory} — {fmtEur(e.amount)} ({e.subcategory})
                 </p>
               ))}
             </div>
