@@ -112,8 +112,20 @@ export function Catering() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
 
+  /** Hardcoded DMRZ pricing formula: (guests × 17.5) + 49 */
+  const DMRZ_REVENUE = (guests: number) => Math.round((guests * 17.5 + 49) * 100) / 100;
+  const isDMRZ = (client: string) => client.trim().toLowerCase() === "dmrz";
+
   const set = <K extends keyof typeof form>(k: K, v: typeof form[K]) =>
-    setForm((f) => ({ ...f, [k]: v }));
+    setForm((f) => {
+      const next = { ...f, [k]: v };
+      // Auto-calculate revenue for DMRZ when guests change
+      if ((k === "guests" || k === "client") && isDMRZ(k === "client" ? String(v) : f.client)) {
+        const guests = k === "guests" ? Number(v) : f.guests;
+        if (guests > 0) next.netRevenue = DMRZ_REVENUE(guests);
+      }
+      return next;
+    });
 
   const openNew = () => { setForm(blank()); setEditing(null); setShowForm(true); };
   const openEdit = (e: CateringEvent) => {
@@ -211,6 +223,11 @@ export function Catering() {
             </Field>
             <Field label="Net revenue (€)">
               <Input inputMode="decimal" value={form.netRevenue || ""} placeholder="0" onChange={(e) => set("netRevenue", p(e.target.value))} />
+              {isDMRZ(form.client) && form.guests > 0 && (
+                <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5 mt-1">
+                  DMRZ formula: ({form.guests} × 17.5) + 49 = {fmtEur(DMRZ_REVENUE(form.guests))}
+                </p>
+              )}
             </Field>
             <Field label="Food cost (€)">
               <Input inputMode="decimal" value={form.foodCost || ""} placeholder="0" onChange={(e) => set("foodCost", p(e.target.value))} />
