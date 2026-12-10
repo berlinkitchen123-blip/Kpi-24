@@ -53,7 +53,7 @@ function sumDays(
 ) {
   // lunchDelivery = fuel + logistics invoices (from DayEntry + Expenses)
   // cateringDelivery = from CateringEvents (always separate, never stored in DayEntry)
-  const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, waste: 0, lunchDelivery: 0, cateringDelivery: 0, logisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0 };
+  const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, waste: 0, lunchDelivery: 0, cateringDelivery: 0, logisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0, cateringEventCount: 0 };
   // Sum DayEntry fields — totalDelivery in DayEntry maps to lunchDelivery here
   days.forEach((d) => {
     s.lunchRevenue    += v((d as unknown as Record<string,number>).lunchRevenue);
@@ -76,7 +76,8 @@ function sumDays(
   const catDel = catEvents.reduce((acc, e) => acc + e.deliveryCost, 0);
   if (catRev > 0) s.cateringRevenue = catRev;
   if (catFC  > 0) s.cateringFoodCost = catFC;
-  s.cateringDelivery = Math.round(catDel * 100) / 100;
+  s.cateringDelivery   = Math.round(catDel * 100) / 100;
+  s.cateringEventCount = catEvents.length;
 
   // Lunch delivery from Expenses (fuel + logistics invoices) — fills if not already in DayEntry
   const rangeExp = expenses.filter((e) => e.date >= from && e.date <= to);
@@ -149,7 +150,8 @@ function pl(s: ReturnType<typeof sumDays>) {
     cm1,       cm1Pct:   totalRev > 0 ? cm1 / totalRev : null,
     staffPct:            totalRev > 0 ? s.kitchenStaffCost / totalRev : null,
     cm2,       cm2Pct:   totalRev > 0 ? cm2 / totalRev : null,
-    revPerMeal: s.lunchMeals > 0 ? s.lunchRevenue / s.lunchMeals : null, // lunch revenue only
+    revPerMeal: s.lunchMeals > 0 ? s.lunchRevenue / s.lunchMeals : null,
+    cateringEventCount: s.cateringEventCount,
   };
 }
 type PL = ReturnType<typeof pl>;
@@ -236,7 +238,8 @@ const ROWS: RowDef[] = [
   { label: "   CM2 %", kind: "pct", getVal: (c) => c.cm2Pct, sub: true },
   { label: "KPIS", kind: "section" },
   { label: "Lunch meals", kind: "num" as unknown as "val", getVal: (c) => c.lunchMeals },
-  { label: "   Revenue per meal", kind: "eur", getVal: (c) => c.revPerMeal, sub: true },
+  { label: "   Revenue per lunch meal", kind: "eur", getVal: (c) => c.revPerMeal, sub: true },
+  { label: "Catering events", kind: "num" as unknown as "val", getVal: (c) => c.cateringEventCount },
   { label: "Marketing cost", kind: "val", getVal: (c) => c.marketingCost },
 ];
 
