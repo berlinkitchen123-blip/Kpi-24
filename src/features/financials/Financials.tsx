@@ -347,7 +347,7 @@ export function Financials() {
     });
 
     const eur  = '#,##0.00 "€"';
-    const pctF = "0.0%";
+    // pctF not used — pct cells are pre-formatted as strings
     const intF = "#,##0";
 
     // --- Cell factories ---
@@ -357,7 +357,12 @@ export function Financials() {
     const inp  = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: INP_FG } }, fill: { fgColor: { rgb: INP_BG }, patternType: "solid" }, alignment: { horizontal: "right" } }, undefined, eur);
     const cat  = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: CAT_FG } }, alignment: { horizontal: "right" } }, undefined, eur);
     const tot  = (v: number | null, f?: string) => mk(v, { font: { ...baseFont, bold: true, color: { rgb: TOT_FG } }, fill: { fgColor: { rgb: TOT_BG }, patternType: "solid" }, alignment: { horizontal: "right" } }, f, eur);
-    const pctV = (v: number | null, f?: string) => mk(v, { font: { ...baseFont, color: { rgb: PCT_FG } }, alignment: { horizontal: "right" } }, f, pctF);
+    // pct: store as pre-formatted string "72.2%" — works in all Excel versions without numFmt support
+    const pctV = (v: number | null, _f?: string): XLSX.CellObject => ({
+      v: v != null ? `${(v * 100).toFixed(1)}%` : "",
+      t: "s",
+      s: { font: { ...baseFont, color: { rgb: PCT_FG } }, alignment: { horizontal: "right" } },
+    });
     const blk  = (v: number | null, f?: string) => mk(v, { font: { ...baseFont, color: { rgb: BLK_FG } }, alignment: { horizontal: "right" } }, f, eur);
     const catI = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: CAT_FG } }, alignment: { horizontal: "right" } }, undefined, intF);
     const emp  = () => mk("", {});
