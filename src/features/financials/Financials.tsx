@@ -296,128 +296,278 @@ export function Financials() {
     return pl(sumDays(allDays, allCats, rangeExps, utilityItems ?? [], employees ?? [], rangeFrom, rangeTo));
   }, [dayData, cateringEvents, allExpenses, utilityItems, employees, rangeFrom, rangeTo]);
 
-  // ── Excel Export ─────────────────────────────────────────────────────────────
+  // ── Excel Export — same format as Numbers_Remscheid.xlsx ──────────────────
   const exportExcel = () => {
-    // Brand colors (ARGB — no #)
-    const GREEN   = "FF024930"; // dark green header
-    const LIME    = "FFE6FFA9"; // lime section header
-    const WHITE   = "FFFFFFFF";
-    const RED_FG  = "FFB91C1C";
-    const GREEN_FG= "FF15803D";
-    const GREY_BG = "FFF8FAFC";
+    // Exact colors from Numbers_Remscheid.xlsx
+    const SEC_BG  = "14532D"; // dark green section header fill
+    const SEC_FG  = "FFFFFF"; // white text on section header
+    const INP_BG  = "FFF7CC"; // yellow fill — user input rows
+    const INP_FG  = "0000FF"; // blue text — user input rows
+    const CAT_FG  = "008000"; // green text — catering-auto rows
+    const TOT_BG  = "D9F99D"; // lime fill — total / computed bold rows
+    const TOT_FG  = "000000"; // black bold — total rows
+    const PCT_FG  = "6B7280"; // gray — percentage / sub rows
+    const BLK_FG  = "000000"; // black — regular formula rows
 
     const wb = XLSX.utils.book_new();
-    const colLabels = [...cols.map((c) => c.label), "Total"];
-    const allPLs    = [...colPLs, total];
+    const N = colPLs.length; // number of period columns
+    // Columns: A=label, B..B+N-1=data, B+N=Total, B+N+1=Avg/wk
+    const dataFirstCol = 1;          // 0-based index of first data col
+    const totalColIdx  = dataFirstCol + N;
+    void totalColIdx; // used in formula strings
 
-    // Helper to create a styled cell
-    const cell = (v: string | number, bold = false, align: "left"|"center"|"right" = "left", bg?: string, fg?: string): XLSX.CellObject => ({
-      v,
+    // Convert 0-based col index to Excel letter
+    const C = (idx: number) => XLSX.utils.encode_col(idx);
+    // Build Sum formula across all data cols for a given 1-based Excel row
+    const sumFml = (excelRow: number) =>
+      `=SUM(${C(dataFirstCol)}${excelRow}:${C(totalColIdx - 1)}${excelRow})`;
+    // Avg formula = Total / N
+    const avgFml = (excelRow: number) =>
+      N > 0 ? `=${C(totalColIdx)}${excelRow}/${N}` : `=${C(totalColIdx)}${excelRow}`;
+    // Pct formula: cellA / cellB (same col, different rows)
+    const pctFml = (col: number, numRow: number, denRow: number) =>
+      `=IF(${C(col)}${denRow}<>0,${C(col)}${numRow}/${C(col)}${denRow},0)`;
+
+    type CS = { font?: object; fill?: object; alignment?: object };
+    const baseFont = { name: "Arial", sz: 10 };
+
+    const mk = (v: string | number | null, s: CS, f?: string, numFmt?: string): XLSX.CellObject => ({
+      v: v ?? "",
       t: typeof v === "number" ? "n" : "s",
+      ...(f ? { f, v: v ?? 0, t: "n" } : {}),
       s: {
-        font: { name: "Arial", sz: 10, bold, color: fg ? { rgb: fg } : undefined },
-        fill: bg ? { fgColor: { rgb: bg }, patternType: "solid" } : undefined,
-        alignment: { horizontal: align, vertical: "center" },
-        border: { bottom: { style: "thin", color: { rgb: "FFE2E8F0" } } },
+        ...s,
+        numFmt,
+        border: {
+          bottom: { style: "thin", color: { rgb: "E2E8F0" } },
+          right: { style: "hair", color: { rgb: "D1D5DB" } },
+        },
       },
     });
 
-    const numCell = (v: number | null, bold = false, neg_red = false): XLSX.CellObject => {
-      const color = neg_red && v != null && v < 0 ? RED_FG : (neg_red && v != null && v > 0 ? GREEN_FG : undefined);
-      return {
-        v: v ?? "",
-        t: v != null ? "n" : "s",
-        z: v != null ? '#,##0.00 "€"' : undefined,
-        s: {
-          font: { name: "Arial", sz: 10, bold, color: color ? { rgb: color } : undefined },
-          alignment: { horizontal: "right" },
-          border: { bottom: { style: "thin", color: { rgb: "FFE2E8F0" } } },
-        },
-      };
-    };
-    const pctCell = (v: number | null): XLSX.CellObject => ({
-      v: v != null ? v : "",
-      t: v != null ? "n" : "s",
-      z: v != null ? "0.0%" : undefined,
-      s: { font: { name: "Arial", sz: 9, color: { rgb: "FF64748B" } }, alignment: { horizontal: "right" }, border: { bottom: { style: "thin", color: { rgb: "FFE2E8F0" } } } },
-    });
+    const eur  = '#,##0.00 "€"';
+    const pctF = "0.0%";
+    const intF = "#,##0";
 
-    // Sheet data
+    // --- Cell factories ---
+    const lbl  = (t: string, bold = false) => mk(t, { font: { ...baseFont, bold }, alignment: { horizontal: "left", vertical: "center" } });
+    const hdr  = (t: string | number) => mk(t, { font: { ...baseFont, bold: true, color: { rgb: INP_FG } }, fill: { fgColor: { rgb: INP_BG }, patternType: "solid" }, alignment: { horizontal: "center", vertical: "center" } }, undefined, typeof t === "number" ? "DD/MM/YYYY" : undefined);
+    const sec  = (t: string) => mk(t, { font: { ...baseFont, bold: true, color: { rgb: SEC_FG } }, fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" }, alignment: { horizontal: "left", vertical: "center" } });
+    const inp  = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: INP_FG } }, fill: { fgColor: { rgb: INP_BG }, patternType: "solid" }, alignment: { horizontal: "right" } }, undefined, eur);
+    const cat  = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: CAT_FG } }, alignment: { horizontal: "right" } }, undefined, eur);
+    const tot  = (v: number | null, f?: string) => mk(v, { font: { ...baseFont, bold: true, color: { rgb: TOT_FG } }, fill: { fgColor: { rgb: TOT_BG }, patternType: "solid" }, alignment: { horizontal: "right" } }, f, eur);
+    const pctV = (v: number | null, f?: string) => mk(v, { font: { ...baseFont, color: { rgb: PCT_FG } }, alignment: { horizontal: "right" } }, f, pctF);
+    const blk  = (v: number | null, f?: string) => mk(v, { font: { ...baseFont, color: { rgb: BLK_FG } }, alignment: { horizontal: "right" } }, f, eur);
+    const catI = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: CAT_FG } }, alignment: { horizontal: "right" } }, undefined, intF);
+    const emp  = () => mk("", {});
+
+    // --- Row builder helpers ---
+    // For each period column, plus Total (SUM formula) and Avg (/N formula)
+    // "type" controls cell factory for data cols; Total and Avg always use tot/pctV/blk
+
     const rows: XLSX.CellObject[][] = [];
+    // Track current Excel row number (1-based = rows.length + 1 after push)
+    const ER = () => rows.length + 1; // Excel row number for the NEXT row to be pushed
 
-    // Title row
-    const titleCols = ["", ...colLabels].map((l, i) =>
-      cell(i === 0 ? `Financial RS — ${period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear)}` : l,
-           true, i === 0 ? "left" : "center", GREEN, WHITE));
-    rows.push(titleCols);
+    // ─── Row 1: Title ───
+    rows.push([
+      lbl(`BELLA & BONA  ·  Remscheid Site Numbers`, true),
+      ...cols.map((c) => hdr(c.label)),
+      hdr("Total"), hdr(`Avg / ${period === "yearly" ? "mo" : "wk"}`),
+    ]);
 
-    const sectionRow = (label: string) =>
-      ["", ...colLabels].map((_, i) => cell(i === 0 ? label : "", true, "left", LIME));
+    // ─── Row 2: Period (Month/Week label) ───
+    rows.push([
+      mk(`${period.charAt(0).toUpperCase() + period.slice(1)} view — ${period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear)}`,
+        { font: { ...baseFont, bold: true, color: { rgb: SEC_FG } }, fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" }, alignment: { horizontal: "left" } }),
+      ...Array(N + 2).fill(null).map(() => mk("", { fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" } })),
+    ]);
 
-    const dataRow = (label: string, getV: (p: PL) => number | null, bold = false, pct = false, negRed = false, indent = false) => {
-      const lbl = cell((indent ? "   " : "") + label, bold);
-      const vals = allPLs.map((p) => pct ? pctCell(getV(p)) : numCell(getV(p), bold, negRed));
-      return [lbl, ...vals];
-    };
+    // ─── Row 3: empty ───
+    rows.push(Array(N + 3).fill(null).map(() => emp()));
 
-    rows.push(sectionRow("REVENUE"));
-    rows.push(dataRow("Daily Lunch revenue", (c) => c.lunchRevenue));
-    rows.push(dataRow("Catering revenue", (c) => c.cateringRevenue));
-    rows.push(dataRow("Other revenue", (c) => c.otherRevenue));
-    rows.push(dataRow("Total Revenue", (c) => c.totalRev, true));
-    rows.push(sectionRow("COST OF GOODS"));
-    rows.push(dataRow("Lunch food cost", (c) => c.lunchFoodCost));
-    rows.push(dataRow("Catering food cost", (c) => c.cateringFoodCost));
-    rows.push(dataRow("Waste", (c) => c.waste));
-    rows.push(dataRow("Total COGS", (c) => c.totalCOGS, true));
-    rows.push(dataRow("Food cost %", (c) => c.fcPct, false, true, false, true));
-    rows.push(dataRow("Gross Margin", (c) => c.gm, true));
-    rows.push(dataRow("Gross Margin %", (c) => c.gmPct, false, true, false, true));
-    rows.push(sectionRow("DELIVERY & LOGISTICS"));
-    rows.push(dataRow("Lunch delivery", (c) => c.lunchDelivery));
-    rows.push(dataRow("Catering delivery", (c) => c.cateringDelivery));
-    rows.push(dataRow("Other Logistics", (c) => c.logisticsCost));
-    rows.push(dataRow("Delivery %", (c) => c.delivPct, false, true, false, true));
-    rows.push(dataRow("Payment & Packaging (3%)", (c) => c.packPay, false, false, false, true));
-    rows.push(dataRow("CM1", (c) => c.cm1, true, false, true));
-    rows.push(dataRow("CM1 %", (c) => c.cm1Pct, false, true, false, true));
-    rows.push(sectionRow("FIXED COSTS"));
-    rows.push(dataRow("Kitchen staff", (c) => c.kitchenStaffCost));
-    rows.push(dataRow("Staff %", (c) => c.staffPct, false, true, false, true));
-    rows.push(dataRow("Utilities & rent", (c) => c.utilitiesRent));
-    rows.push(dataRow("CM2 (Operating result)", (c) => c.cm2, true, false, true));
-    rows.push(dataRow("CM2 %", (c) => c.cm2Pct, false, true, false, true));
-    rows.push(sectionRow("KPIs"));
-    rows.push(dataRow("Lunch meals", (c) => c.lunchMeals));
-    rows.push(dataRow("Revenue per lunch meal", (c) => c.revPerMeal, false, false, false, true));
-    rows.push(dataRow("Catering events", (c) => c.cateringEventCount));
-    rows.push(dataRow("Marketing cost", (c) => c.marketingCost));
+    // ─── REVENUE ───
+    rows.push([sec("REVENUE"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    // Row 5: Lunch revenue   (Excel row ER() = 5)
+    const R_LR = ER();
+    rows.push([lbl("Daily Lunch revenue (net)"), ...colPLs.map((p) => inp(p.lunchRevenue)), tot(total.lunchRevenue, sumFml(R_LR)), blk(total.lunchRevenue / N || null, avgFml(R_LR))]);
+    // Row 6: Catering revenue
+    const R_CR = ER();
+    rows.push([lbl("Catering revenue (net)"), ...colPLs.map((p) => cat(p.cateringRevenue)), tot(total.cateringRevenue, sumFml(R_CR)), blk(total.cateringRevenue / N || null, avgFml(R_CR))]);
+    // Row 7: Other revenue
+    const R_OR = ER();
+    rows.push([lbl("Other revenue"), ...colPLs.map((p) => inp(p.otherRevenue)), tot(total.otherRevenue, sumFml(R_OR)), blk(total.otherRevenue / N || null, avgFml(R_OR))]);
+    // Row 8: Total Revenue
+    const R_TR = ER();
+    rows.push([
+      lbl("Total Revenue", true),
+      ...Array.from({ length: N }, (_, i) => {
+        const col = dataFirstCol + i;
+        return tot(colPLs[i].totalRev, `=${C(col)}${R_LR}+${C(col)}${R_CR}+${C(col)}${R_OR}`);
+      }),
+      tot(total.totalRev, sumFml(R_TR)),
+      tot(total.totalRev / N || null, avgFml(R_TR)),
+    ]);
+    rows.push(Array(N + 3).fill(null).map(() => emp()));
 
+    // ─── COST OF GOODS ───
+    rows.push([sec("COST OF GOODS"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    const R_LFC = ER();
+    rows.push([lbl("Daily Lunch food cost"), ...colPLs.map((p) => inp(p.lunchFoodCost)), tot(total.lunchFoodCost, sumFml(R_LFC)), blk(total.lunchFoodCost / N || null, avgFml(R_LFC))]);
+    const R_CFC = ER();
+    rows.push([lbl("Catering food cost"), ...colPLs.map((p) => cat(p.cateringFoodCost)), tot(total.cateringFoodCost, sumFml(R_CFC)), blk(total.cateringFoodCost / N || null, avgFml(R_CFC))]);
+    const R_WA = ER();
+    rows.push([lbl("Waste"), ...colPLs.map((p) => inp(p.waste)), tot(total.waste, sumFml(R_WA)), blk(total.waste / N || null, avgFml(R_WA))]);
+    const R_TC = ER();
+    rows.push([
+      lbl("Total COGS", true),
+      ...Array.from({ length: N }, (_, i) => {
+        const col = dataFirstCol + i;
+        return tot(colPLs[i].totalCOGS, `=${C(col)}${R_LFC}+${C(col)}${R_CFC}+${C(col)}${R_WA}`);
+      }),
+      tot(total.totalCOGS, sumFml(R_TC)),
+      tot(total.totalCOGS / N || null, avgFml(R_TC)),
+    ]);
+    rows.push([
+      lbl("   Food cost % of revenue"),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].fcPct, pctFml(dataFirstCol + i, R_TC, R_TR))),
+      pctV(total.fcPct, pctFml(totalColIdx, R_TC, R_TR)),
+      pctV(total.fcPct, pctFml(totalColIdx, R_TC, R_TR)),
+    ]);
+    rows.push(Array(N + 3).fill(null).map(() => emp()));
+    const R_GM = ER();
+    rows.push([
+      lbl("Gross Margin", true),
+      ...Array.from({ length: N }, (_, i) => {
+        const col = dataFirstCol + i;
+        return tot(colPLs[i].gm, `=${C(col)}${R_TR}-${C(col)}${R_TC}`);
+      }),
+      tot(total.gm, `=${C(totalColIdx)}${R_TR}-${C(totalColIdx)}${R_TC}`),
+      tot(total.gm / N || null, avgFml(R_GM)),
+    ]);
+    rows.push([
+      lbl("   % of revenue"),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].gmPct, pctFml(dataFirstCol + i, R_GM, R_TR))),
+      pctV(total.gmPct, pctFml(totalColIdx, R_GM, R_TR)),
+      pctV(total.gmPct, pctFml(totalColIdx, R_GM, R_TR)),
+    ]);
+    rows.push(Array(N + 3).fill(null).map(() => emp()));
+
+    // ─── DELIVERY & LOGISTICS ───
+    rows.push([sec("DELIVERY & LOGISTICS"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    const R_LD = ER();
+    rows.push([lbl("Delivery cost – Daily Lunch"), ...colPLs.map((p) => inp(p.lunchDelivery)), tot(total.lunchDelivery, sumFml(R_LD)), blk(total.lunchDelivery / N || null, avgFml(R_LD))]);
+    const R_CD = ER();
+    rows.push([lbl("Delivery cost – Catering"), ...colPLs.map((p) => cat(p.cateringDelivery)), tot(total.cateringDelivery, sumFml(R_CD)), blk(total.cateringDelivery / N || null, avgFml(R_CD))]);
+    const R_OL = ER();
+    rows.push([lbl("Other Logistics"), ...colPLs.map((p) => blk(p.logisticsCost)), tot(total.logisticsCost, sumFml(R_OL)), blk(total.logisticsCost / N || null, avgFml(R_OL))]);
+    const R_TD = ER();
+    rows.push([
+      lbl("Total Delivery", true),
+      ...Array.from({ length: N }, (_, i) => {
+        const col = dataFirstCol + i;
+        return tot(colPLs[i].delivTot, `=${C(col)}${R_LD}+${C(col)}${R_CD}+${C(col)}${R_OL}`);
+      }),
+      tot(total.delivTot, sumFml(R_TD)),
+      tot(total.delivTot / N || null, avgFml(R_TD)),
+    ]);
+    rows.push([
+      lbl("   % of revenue"),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].delivPct, pctFml(dataFirstCol + i, R_TD, R_TR))),
+      pctV(total.delivPct, pctFml(totalColIdx, R_TD, R_TR)),
+      pctV(total.delivPct, pctFml(totalColIdx, R_TD, R_TR)),
+    ]);
+    const R_PP = ER();
+    rows.push([
+      lbl("Payment & Packaging (3%)"),
+      ...Array.from({ length: N }, (_, i) => {
+        const col = dataFirstCol + i;
+        return blk(colPLs[i].packPay, `=${C(col)}${R_TR}*0.03`);
+      }),
+      blk(total.packPay, `=${C(totalColIdx)}${R_TR}*0.03`),
+      blk(total.packPay / N || null, avgFml(R_PP)),
+    ]);
+    rows.push(Array(N + 3).fill(null).map(() => emp()));
+    const R_CM1 = ER();
+    rows.push([
+      lbl("CM1", true),
+      ...Array.from({ length: N }, (_, i) => {
+        const col = dataFirstCol + i;
+        return tot(colPLs[i].cm1, `=${C(col)}${R_GM}-${C(col)}${R_TD}-${C(col)}${R_PP}`);
+      }),
+      tot(total.cm1, `=${C(totalColIdx)}${R_GM}-${C(totalColIdx)}${R_TD}-${C(totalColIdx)}${R_PP}`),
+      tot(total.cm1 / N || null, avgFml(R_CM1)),
+    ]);
+    rows.push([
+      lbl("   % of revenue"),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].cm1Pct, pctFml(dataFirstCol + i, R_CM1, R_TR))),
+      pctV(total.cm1Pct, pctFml(totalColIdx, R_CM1, R_TR)),
+      pctV(total.cm1Pct, pctFml(totalColIdx, R_CM1, R_TR)),
+    ]);
+    rows.push(Array(N + 3).fill(null).map(() => emp()));
+
+    // ─── FIXED COSTS ───
+    rows.push([sec("FIXED COSTS"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    const R_KS = ER();
+    rows.push([lbl("Kitchen cost (staff)"), ...colPLs.map((p) => blk(p.kitchenStaffCost)), tot(total.kitchenStaffCost, sumFml(R_KS)), blk(total.kitchenStaffCost / N || null, avgFml(R_KS))]);
+    rows.push([
+      lbl("   % of revenue"),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].staffPct, pctFml(dataFirstCol + i, R_KS, R_TR))),
+      pctV(total.staffPct, pctFml(totalColIdx, R_KS, R_TR)),
+      pctV(total.staffPct, pctFml(totalColIdx, R_KS, R_TR)),
+    ]);
+    const R_UR = ER();
+    rows.push([lbl("Utilities & rent / leasing"), ...colPLs.map((p) => blk(p.utilitiesRent)), tot(total.utilitiesRent, sumFml(R_UR)), blk(total.utilitiesRent / N || null, avgFml(R_UR))]);
+    rows.push(Array(N + 3).fill(null).map(() => emp()));
+    const R_CM2 = ER();
+    rows.push([
+      lbl("CM2", true),
+      ...Array.from({ length: N }, (_, i) => {
+        const col = dataFirstCol + i;
+        return tot(colPLs[i].cm2, `=${C(col)}${R_CM1}-${C(col)}${R_KS}-${C(col)}${R_UR}`);
+      }),
+      tot(total.cm2, `=${C(totalColIdx)}${R_CM1}-${C(totalColIdx)}${R_KS}-${C(totalColIdx)}${R_UR}`),
+      tot(total.cm2 / N || null, avgFml(R_CM2)),
+    ]);
+    rows.push([
+      lbl("   % of revenue"),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].cm2Pct, pctFml(dataFirstCol + i, R_CM2, R_TR))),
+      pctV(total.cm2Pct, pctFml(totalColIdx, R_CM2, R_TR)),
+      pctV(total.cm2Pct, pctFml(totalColIdx, R_CM2, R_TR)),
+    ]);
+    rows.push(Array(N + 3).fill(null).map(() => emp()));
+
+    // ─── KPIs ───
+    rows.push([sec("KPIs"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    const R_ML = ER();
+    rows.push([lbl("Lunch meals delivered"), ...colPLs.map((p) => inp(p.lunchMeals ? p.lunchMeals : null)), tot(total.lunchMeals || null, sumFml(R_ML)), blk(total.lunchMeals / N || null, avgFml(R_ML))]);
+    rows.push([
+      lbl("   Revenue per lunch meal"),
+      ...Array.from({ length: N }, (_, i) => {
+        const col = dataFirstCol + i;
+        return blk(colPLs[i].revPerMeal, `=IF(${C(col)}${R_ML}<>0,${C(col)}${R_LR}/${C(col)}${R_ML},0)`);
+      }),
+      blk(total.revPerMeal, `=IF(${C(totalColIdx)}${R_ML}<>0,${C(totalColIdx)}${R_LR}/${C(totalColIdx)}${R_ML},0)`),
+      blk(total.revPerMeal || null),
+    ]);
+    const R_CE = ER();
+    rows.push([lbl("Catering events"), ...colPLs.map((p) => catI(p.cateringEventCount)), tot(total.cateringEventCount || null, sumFml(R_CE)), blk(total.cateringEventCount / N || null, avgFml(R_CE))]);
+    const R_MC = ER();
+    rows.push([lbl("Marketing Cost"), ...colPLs.map((p) => blk(p.marketingCost || null)), tot(total.marketingCost || null, sumFml(R_MC)), blk(total.marketingCost / N || null, avgFml(R_MC))]);
+
+    // ─── Build sheet ───
     const ws = XLSX.utils.aoa_to_sheet(rows, { cellStyles: true });
+    ws["!cols"] = [
+      { wch: 36 }, // label col
+      ...Array(N).fill({ wch: 14 }),   // data cols
+      { wch: 14 }, // Total
+      { wch: 12 }, // Avg
+    ];
+    ws["!rows"] = [{ hpt: 22 }, { hpt: 20 }, ...Array(rows.length - 2).fill({ hpt: 18 })];
 
-    // Column widths
-    ws["!cols"] = [{ wch: 32 }, ...colLabels.map(() => ({ wch: 14 }))];
-
-    // Alternate row bg for readability (every other non-section row)
-    let dataRowIdx = 0;
-    rows.forEach((row, ri) => {
-      const isSection = row[0]?.s?.fill?.fgColor?.rgb === LIME.slice(2) || row[0]?.s?.fill?.fgColor?.rgb === LIME;
-      if (!isSection && ri > 0) {
-        if (dataRowIdx % 2 === 0) {
-          row.forEach((_, ci) => {
-            const addr = XLSX.utils.encode_cell({ r: ri, c: ci });
-            if (ws[addr] && !ws[addr].s?.fill?.fgColor?.rgb) {
-              ws[addr].s = { ...(ws[addr].s ?? {}), fill: { fgColor: { rgb: GREY_BG.slice(2) }, patternType: "solid" } };
-            }
-          });
-        }
-        dataRowIdx++;
-      }
-    });
-
-    XLSX.utils.book_append_sheet(wb, ws, "Financial RS");
-    const filename = `financial_rs_${period}_${period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear)}.xlsx`;
-    XLSX.writeFile(wb, filename, { bookType: "xlsx", cellStyles: true });
+    XLSX.utils.book_append_sheet(wb, ws, "Financials RS");
+    const periodLabel = period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear);
+    XLSX.writeFile(wb, `financial_rs_${period}_${periodLabel}.xlsx`, { bookType: "xlsx", cellStyles: true });
   };
 
   return (
