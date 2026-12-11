@@ -84,7 +84,9 @@ function sumDays(
   const fuelTotal   = rangeExp.filter((e) => e.category === "fuel").reduce((acc, e) => acc + e.amount, 0);
   const logDelivery = rangeExp.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + e.amount, 0);
   const logOther    = rangeExp.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + e.amount, 0);
-  if (s.lunchDelivery === 0 && (fuelTotal + logDelivery) > 0) s.lunchDelivery = Math.round((fuelTotal + logDelivery) * 100) / 100;
+  // Lunch delivery from expenses = invoice total − catering's share (same logic as Daily Entry auto-fill)
+  if (s.lunchDelivery === 0 && (fuelTotal + logDelivery) > 0)
+    s.lunchDelivery = Math.max(0, Math.round((fuelTotal + logDelivery - s.cateringDelivery) * 100) / 100);
   if (s.logisticsCost === 0 && logOther > 0) s.logisticsCost = Math.round(logOther * 100) / 100;
 
   // Utilities: each item only applies from its own createdAt month onwards.
