@@ -66,8 +66,7 @@ function sumDays(
     s.waste           += v((d as unknown as Record<string,number>).waste);
     s.lunchDelivery   += v((d as unknown as Record<string,number>).totalDelivery); // DayEntry.totalDelivery = lunch only
     s.logisticsCost   += v((d as unknown as Record<string,number>).logisticsCost);
-    s.kitchenStaffCost+= v((d as unknown as Record<string,number>).kitchenStaffCost);
-    s.utilitiesRent   += v((d as unknown as Record<string,number>).utilitiesRent);
+    // kitchenStaffCost + utilitiesRent: always computed from employee/utility tables below — never from DayEntry
     s.marketingCost   += v((d as unknown as Record<string,number>).marketingCost);
     s.lunchMeals      += v((d as unknown as Record<string,number>).lunchMeals);
   });
@@ -91,27 +90,25 @@ function sumDays(
     s.lunchDelivery = Math.max(0, Math.round((fuelTotal + logDelivery - s.cateringDelivery) * 100) / 100);
   if (s.logisticsCost === 0 && logOther > 0) s.logisticsCost = Math.round(logOther * 100) / 100;
 
-  // Utilities: each item only applies from its own createdAt month onwards.
-  // Prorated by Mon–Fri working days — same formula as kitchen staff.
-  if (s.utilitiesRent === 0) {
+  // Utilities: always computed from utility table — never from DayEntry.
+  // Each item only applies from its own createdAt month onwards, prorated by Mon–Fri days.
+  {
     const colMonth = from.slice(0, 7);
     const activeTotal = utilityItems
       .filter((u) => (u.createdAt ?? "").slice(0, 7) <= colMonth)
       .reduce((acc, u) => acc + u.monthlyCharge, 0);
-    if (activeTotal > 0) {
-      const monthWorkDays = workingDaysInMonth(colMonth);
-      if (monthWorkDays > 0) {
-        const colWorkDays = workingDaysBetween(from, to);
-        s.utilitiesRent = Math.round((activeTotal / monthWorkDays) * colWorkDays * 100) / 100;
-      }
+    const monthWorkDays = workingDaysInMonth(colMonth);
+    if (activeTotal > 0 && monthWorkDays > 0) {
+      const colWorkDays = workingDaysBetween(from, to);
+      s.utilitiesRent = Math.round((activeTotal / monthWorkDays) * colWorkDays * 100) / 100;
     }
   }
 
-  // Kitchen staff from Employees (kitchen role) — start-date aware, all months
-  if (s.kitchenStaffCost === 0) {
+  // Kitchen staff: always computed from Employees table — never from DayEntry.
+  {
     const kitchenStaff = employees.filter((e) => (e.employeeRole ?? "kitchen") === "kitchen");
     const total = kitchenStaff.reduce((acc, e) => acc + effectiveSalary(e, from, to), 0);
-    if (total > 0) s.kitchenStaffCost = Math.round(total * 100) / 100;
+    s.kitchenStaffCost = Math.round(total * 100) / 100;
   }
 
   // Logistics staff → adds to Lunch Delivery — start-date aware
