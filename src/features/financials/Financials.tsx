@@ -3,6 +3,8 @@
  * View: Weekly (7 days) | Monthly (weeks in a month) | Yearly (months in a year)
  */
 import { useMemo, useState } from "react";
+import * as XLSX from "xlsx";
+import { Download } from "lucide-react";
 import { Card } from "@/components/ui";
 import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees, useAllExpenses } from "@/hooks/useLive";
 import { cn, fmtEur, fmtPct } from "@/lib/format";
@@ -297,12 +299,145 @@ export function Financials() {
     return pl(sumDays(allDays, allCats, rangeExps, utilityItems ?? [], employees ?? [], rangeFrom, rangeTo));
   }, [dayData, cateringEvents, allExpenses, utilityItems, employees, rangeFrom, rangeTo]);
 
+  // ── Excel Export ─────────────────────────────────────────────────────────────
+  const exportExcel = () => {
+    // Brand colors (ARGB — no #)
+    const GREEN   = "FF024930"; // dark green header
+    const LIME    = "FFE6FFA9"; // lime section header
+    const WHITE   = "FFFFFFFF";
+    const RED_FG  = "FFB91C1C";
+    const GREEN_FG= "FF15803D";
+    const GREY_BG = "FFF8FAFC";
+
+    const wb = XLSX.utils.book_new();
+    const colLabels = [...cols.map((c) => c.label), "Total"];
+    const allPLs    = [...colPLs, total];
+
+    // Helper to create a styled cell
+    const cell = (v: string | number, bold = false, align: "left"|"center"|"right" = "left", bg?: string, fg?: string): XLSX.CellObject => ({
+      v,
+      t: typeof v === "number" ? "n" : "s",
+      s: {
+        font: { name: "Arial", sz: 10, bold, color: fg ? { rgb: fg } : undefined },
+        fill: bg ? { fgColor: { rgb: bg }, patternType: "solid" } : undefined,
+        alignment: { horizontal: align, vertical: "center" },
+        border: { bottom: { style: "thin", color: { rgb: "FFE2E8F0" } } },
+      },
+    });
+
+    const numCell = (v: number | null, bold = false, neg_red = false): XLSX.CellObject => {
+      const color = neg_red && v != null && v < 0 ? RED_FG : (neg_red && v != null && v > 0 ? GREEN_FG : undefined);
+      return {
+        v: v ?? "",
+        t: v != null ? "n" : "s",
+        z: v != null ? '#,##0.00 "€"' : undefined,
+        s: {
+          font: { name: "Arial", sz: 10, bold, color: color ? { rgb: color } : undefined },
+          alignment: { horizontal: "right" },
+          border: { bottom: { style: "thin", color: { rgb: "FFE2E8F0" } } },
+        },
+      };
+    };
+    const pctCell = (v: number | null): XLSX.CellObject => ({
+      v: v != null ? v : "",
+      t: v != null ? "n" : "s",
+      z: v != null ? "0.0%" : undefined,
+      s: { font: { name: "Arial", sz: 9, color: { rgb: "FF64748B" } }, alignment: { horizontal: "right" }, border: { bottom: { style: "thin", color: { rgb: "FFE2E8F0" } } } },
+    });
+
+    // Sheet data
+    const rows: XLSX.CellObject[][] = [];
+
+    // Title row
+    const titleCols = ["", ...colLabels].map((l, i) =>
+      cell(i === 0 ? `Financial RS — ${period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear)}` : l,
+           true, i === 0 ? "left" : "center", GREEN, WHITE));
+    rows.push(titleCols);
+
+    const sectionRow = (label: string) =>
+      ["", ...colLabels].map((_, i) => cell(i === 0 ? label : "", true, "left", LIME));
+
+    const dataRow = (label: string, getV: (p: PL) => number | null, bold = false, pct = false, negRed = false, indent = false) => {
+      const lbl = cell((indent ? "   " : "") + label, bold);
+      const vals = allPLs.map((p) => pct ? pctCell(getV(p)) : numCell(getV(p), bold, negRed));
+      return [lbl, ...vals];
+    };
+
+    rows.push(sectionRow("REVENUE"));
+    rows.push(dataRow("Daily Lunch revenue", (c) => c.lunchRevenue));
+    rows.push(dataRow("Catering revenue", (c) => c.cateringRevenue));
+    rows.push(dataRow("Other revenue", (c) => c.otherRevenue));
+    rows.push(dataRow("Total Revenue", (c) => c.totalRev, true));
+    rows.push(sectionRow("COST OF GOODS"));
+    rows.push(dataRow("Lunch food cost", (c) => c.lunchFoodCost));
+    rows.push(dataRow("Catering food cost", (c) => c.cateringFoodCost));
+    rows.push(dataRow("Waste", (c) => c.waste));
+    rows.push(dataRow("Total COGS", (c) => c.totalCOGS, true));
+    rows.push(dataRow("Food cost %", (c) => c.fcPct, false, true, false, true));
+    rows.push(dataRow("Gross Margin", (c) => c.gm, true));
+    rows.push(dataRow("Gross Margin %", (c) => c.gmPct, false, true, false, true));
+    rows.push(sectionRow("DELIVERY & LOGISTICS"));
+    rows.push(dataRow("Lunch delivery", (c) => c.lunchDelivery));
+    rows.push(dataRow("Catering delivery", (c) => c.cateringDelivery));
+    rows.push(dataRow("Other Logistics", (c) => c.logisticsCost));
+    rows.push(dataRow("Delivery %", (c) => c.delivPct, false, true, false, true));
+    rows.push(dataRow("Payment & Packaging (3%)", (c) => c.packPay, false, false, false, true));
+    rows.push(dataRow("CM1", (c) => c.cm1, true, false, true));
+    rows.push(dataRow("CM1 %", (c) => c.cm1Pct, false, true, false, true));
+    rows.push(sectionRow("FIXED COSTS"));
+    rows.push(dataRow("Kitchen staff", (c) => c.kitchenStaffCost));
+    rows.push(dataRow("Staff %", (c) => c.staffPct, false, true, false, true));
+    rows.push(dataRow("Utilities & rent", (c) => c.utilitiesRent));
+    rows.push(dataRow("CM2 (Operating result)", (c) => c.cm2, true, false, true));
+    rows.push(dataRow("CM2 %", (c) => c.cm2Pct, false, true, false, true));
+    rows.push(sectionRow("KPIs"));
+    rows.push(dataRow("Lunch meals", (c) => c.lunchMeals));
+    rows.push(dataRow("Revenue per lunch meal", (c) => c.revPerMeal, false, false, false, true));
+    rows.push(dataRow("Catering events", (c) => c.cateringEventCount));
+    rows.push(dataRow("Marketing cost", (c) => c.marketingCost));
+
+    const ws = XLSX.utils.aoa_to_sheet(rows, { cellStyles: true });
+
+    // Column widths
+    ws["!cols"] = [{ wch: 32 }, ...colLabels.map(() => ({ wch: 14 }))];
+
+    // Alternate row bg for readability (every other non-section row)
+    let dataRowIdx = 0;
+    rows.forEach((row, ri) => {
+      const isSection = row[0]?.s?.fill?.fgColor?.rgb === LIME.slice(2) || row[0]?.s?.fill?.fgColor?.rgb === LIME;
+      if (!isSection && ri > 0) {
+        if (dataRowIdx % 2 === 0) {
+          row.forEach((_, ci) => {
+            const addr = XLSX.utils.encode_cell({ r: ri, c: ci });
+            if (ws[addr] && !ws[addr].s?.fill?.fgColor?.rgb) {
+              ws[addr].s = { ...(ws[addr].s ?? {}), fill: { fgColor: { rgb: GREY_BG.slice(2) }, patternType: "solid" } };
+            }
+          });
+        }
+        dataRowIdx++;
+      }
+    });
+
+    XLSX.utils.book_append_sheet(wb, ws, "Financial RS");
+    const filename = `financial_rs_${period}_${period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear)}.xlsx`;
+    XLSX.writeFile(wb, filename, { bookType: "xlsx", cellStyles: true });
+  };
+
   return (
     <div className="mx-auto max-w-full space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-xl font-semibold">Financials RS</h1>
         <p className="text-xs text-muted">Data from Daily Entry</p>
+
+        {/* Excel download */}
+        <button
+          onClick={exportExcel}
+          className="flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+        >
+          <Download className="h-3.5 w-3.5" />
+          Download Excel
+        </button>
 
         {/* Period tabs */}
         <div className="flex rounded-lg border border-line overflow-hidden">
