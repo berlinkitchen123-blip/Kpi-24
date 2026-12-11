@@ -335,6 +335,7 @@ export function Financials() {
       v: v ?? "",
       t: typeof v === "number" ? "n" : "s",
       ...(f ? { f, v: v ?? 0, t: "n" } : {}),
+      ...(numFmt ? { z: numFmt } : {}),
       s: {
         ...s,
         numFmt,
