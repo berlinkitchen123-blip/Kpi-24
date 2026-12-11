@@ -557,12 +557,19 @@ export function Financials() {
     rows.push([lbl("Marketing Cost"), ...colPLs.map((p) => blk(p.marketingCost || null)), tot(total.marketingCost || null, sumFml(R_MC)), blk(total.marketingCost / N || null, avgFml(R_MC))]);
 
     // ─── Build sheet ───
-    const ws = XLSX.utils.aoa_to_sheet(rows, { cellStyles: true });
+    // Write cells directly — aoa_to_sheet strips custom z/s properties
+    const ws: XLSX.WorkSheet = {};
+    rows.forEach((row, ri) => {
+      row.forEach((cell, ci) => {
+        ws[XLSX.utils.encode_cell({ r: ri, c: ci })] = cell;
+      });
+    });
+    ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: (rows[0]?.length ?? 1) - 1 } });
     ws["!cols"] = [
-      { wch: 36 }, // label col
-      ...Array(N).fill({ wch: 14 }),   // data cols
-      { wch: 14 }, // Total
-      { wch: 12 }, // Avg
+      { wch: 36 },
+      ...Array(N).fill({ wch: 14 }),
+      { wch: 14 },
+      { wch: 12 },
     ];
     ws["!rows"] = [{ hpt: 22 }, { hpt: 20 }, ...Array(rows.length - 2).fill({ hpt: 18 })];
 
