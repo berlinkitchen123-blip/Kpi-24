@@ -40,7 +40,7 @@ export const firebaseSource: DataSource = {
       const snap = snaps[i];
       return snap.exists()
         ? { id: snap.id, ...(snap.data() as Omit<City, "id">) }
-        : { id, name: id.charAt(0).toUpperCase() + id.slice(1) };
+        : { id, name: id.charAt(0).toUpperCase() + id.slice(1), active: true };
     });
   },
 
