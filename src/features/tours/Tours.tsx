@@ -4,9 +4,7 @@
  * Two PDF downloads: Driver (with invoice) and Kitchen (with time calculations).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChefHat, Plus, RefreshCw, Trash2, Truck } from "lucide-react";
-import { getFunctions, httpsCallable } from "firebase/functions";
-import { fb } from "@/lib/firebase/config";
+import { ChefHat, ClipboardPaste, Plus, Trash2, Truck } from "lucide-react";
 import { data } from "@/lib/data";
 import { useTourStops } from "@/hooks/useLive";
 import { useAuth } from "@/hooks/useAuth";
@@ -288,25 +286,32 @@ export function Tours() {
   const prevWeek = () => setWeekMon((w) => addDays(w, -7));
   const nextWeek = () => setWeekMon((w) => addDays(w, 7));
 
-  // Sync from BB Replica + Notion via Cloud Function
-  const [syncing, setSyncing] = useState(false);
-  const [syncMsg, setSyncMsg] = useState("");
-  const syncFromDB = useCallback(async () => {
-    if (!cityId) return;
-    setSyncing(true);
-    setSyncMsg("");
+  // Import week data from JSON (paste from Claude)
+  const [importing, setImporting] = useState(false);
+  const [importJson, setImportJson] = useState("");
+  const [importMsg, setImportMsg] = useState("");
+  const [showImport, setShowImport] = useState(false);
+
+  const importStops = useCallback(async () => {
+    if (!cityId || !importJson.trim()) return;
+    setImporting(true);
+    setImportMsg("");
     try {
-      const { app } = fb();
-      const fns = getFunctions(app, "europe-west3");
-      const fn = httpsCallable<{ cityId: string; weekMonday: string }, { message: string }>(fns, "syncTourPlan");
-      const result = await fn({ cityId, weekMonday: weekMon });
-      setSyncMsg(result.data.message);
+      const parsed = JSON.parse(importJson) as Omit<import("@/types").TourStop, "id" | "updatedAt">[];
+      if (!Array.isArray(parsed)) throw new Error("JSON must be an array");
+      // Delete existing stops for this week
+      for (const s of stops) await data.deleteTourStop(cityId, s.id);
+      // Insert new stops
+      for (const s of parsed) await data.setTourStop(cityId, { ...s, weekMonday: weekMon });
+      setImportMsg(`✅ Imported ${parsed.length} stops`);
+      setImportJson("");
+      setShowImport(false);
     } catch (e: unknown) {
-      setSyncMsg((e as Error).message ?? "Sync failed");
+      setImportMsg(`❌ ${(e as Error).message}`);
     } finally {
-      setSyncing(false);
+      setImporting(false);
     }
-  }, [cityId, weekMon]);
+  }, [cityId, importJson, stops, weekMon]);
 
   // Save a stop (create or update)
   const saveStop = useCallback(async (stop: TourStop) => {
@@ -362,14 +367,13 @@ export function Tours() {
           <button onClick={nextWeek} className="text-muted hover:text-foreground px-1">›</button>
         </div>
 
-        {/* Sync from DB */}
+        {/* Import JSON */}
         <button
-          onClick={syncFromDB}
-          disabled={syncing}
-          className="flex items-center gap-1.5 rounded-md border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50"
+          onClick={() => setShowImport((v) => !v)}
+          className="flex items-center gap-1.5 rounded-md border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 transition-colors"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-          {syncing ? "Syncing…" : "Sync from DB"}
+          <ClipboardPaste className="h-3.5 w-3.5" />
+          Import from Claude
         </button>
 
         {/* Downloads */}
@@ -389,10 +393,27 @@ export function Tours() {
         </button>
       </div>
 
-      {/* Sync message */}
-      {syncMsg && (
-        <div className={`rounded-lg px-4 py-2 text-xs font-medium ${syncMsg.includes("failed") || syncMsg.includes("error") ? "bg-red-50 border border-red-200 text-red-700" : "bg-blue-50 border border-blue-200 text-blue-700"}`}>
-          {syncMsg}
+      {/* Import JSON panel */}
+      {showImport && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-2">
+          <p className="text-xs text-blue-800 font-medium">Paste the JSON from Claude → click Import. Replaces all stops for this week.</p>
+          <textarea
+            className="w-full h-32 text-xs font-mono rounded border border-blue-300 bg-white p-2 outline-none focus:ring-1 focus:ring-blue-400"
+            placeholder='[{"date":"2026-12-15","type":"DELIVERY","clientName":"Check24",...}]'
+            value={importJson}
+            onChange={(e) => setImportJson(e.target.value)}
+          />
+          <div className="flex items-center gap-2">
+            <button
+              onClick={importStops}
+              disabled={importing || !importJson.trim()}
+              className="rounded-md bg-blue-600 text-white px-4 py-1.5 text-xs font-medium hover:bg-blue-700 disabled:opacity-50"
+            >
+              {importing ? "Importing…" : "Import"}
+            </button>
+            <button onClick={() => { setShowImport(false); setImportMsg(""); }} className="text-xs text-blue-600 hover:underline">Cancel</button>
+            {importMsg && <span className="text-xs font-medium text-blue-800">{importMsg}</span>}
+          </div>
         </div>
       )}
 
