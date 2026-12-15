@@ -87,11 +87,12 @@ function emptyStop(weekMonday: string, date: string, sortOrder: number): Omit<To
 // ── PDF Generation ────────────────────────────────────────────────────────────
 
 function buildDriverHTML(stops: TourStop[], weekMon: string): string {
-  const rows = stops.map((s) => `
+  // Sort by date then sortOrder so the PDF always reads Mon → Tue → … regardless of Firestore insertion order
+  const sorted = [...stops].sort((a, b) => a.date !== b.date ? a.date.localeCompare(b.date) : a.sortOrder - b.sortOrder);
+  const rows = sorted.map((s) => `
     <tr>
       <td class="date bold">${fmtDate(s.date)}</td>
-      <td class="day">${s.day}</td>
-      <td class="stop-num">${s.stopNum ? `<span class="badge" style="background:${TYPE_COLORS[s.type] ?? '#888'}">${s.stopNum}</span>` : ""}</td>
+      <td class="day">${fmtDay(s.date)}</td>
       <td class="type-badge"><span class="type" style="color:${TYPE_COLORS[s.type] ?? '#888'}">${s.type}</span></td>
       <td class="location"><strong>${s.clientName}</strong><br><span class="addr">${s.address}</span></td>
       <td class="city bold" style="color:${s.city === "Dortmund" ? "#1e40af" : "#b91c1c"}">${s.city}</td>
@@ -148,7 +149,7 @@ function buildDriverHTML(stops: TourStop[], weekMon: string): string {
 <p class="intro">Week plan for the logistics partner. <strong>Invoice Amount</strong> is the agreed charge per route or tour, excluding VAT. Where stops share a tour, the charge is shown once on the first stop and the rest read <em>same tour</em> — pickups are included.</p>
 <table>
   <thead><tr>
-    <th>DATE<br>(2026)</th><th>DAY</th><th>#</th><th>TYPE</th>
+    <th>DATE<br>(2026)</th><th>DAY</th><th>TYPE</th>
     <th>ORDER / LOCATION (ADDRESS)</th><th>CITY</th>
     <th>APPROX.<br>DISTANCE</th><th>DELIVERY<br>TIME</th>
     <th>EATING<br>TIME</th><th>PICKUP</th>
@@ -161,14 +162,15 @@ function buildDriverHTML(stops: TourStop[], weekMon: string): string {
 }
 
 function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
-  const rows = stops
+  // Sort by date then sortOrder — same as driver PDF
+  const sorted = [...stops].sort((a, b) => a.date !== b.date ? a.date.localeCompare(b.date) : a.sortOrder - b.sortOrder);
+  const rows = sorted
     .filter((s) => s.type !== "PICKUP ONLY") // kitchen doesn't need pickup-only rows
     .map((s) => {
       const t = kitchenTimes(s.eatingTime);
       return `<tr>
         <td class="date bold">${fmtDate(s.date)}</td>
-        <td class="day">${s.day}</td>
-        <td>${s.stopNum ? `<span class="badge" style="background:${TYPE_COLORS[s.type] ?? '#888'}">${s.stopNum}</span>` : ""}</td>
+        <td class="day">${fmtDay(s.date)}</td>
         <td class="type-badge"><span class="type" style="color:${TYPE_COLORS[s.type] ?? '#888'}">${s.type}</span></td>
         <td class="location"><strong>${s.clientName}</strong><br><span class="addr">${s.address}</span></td>
         <td class="city bold">${s.city}</td>
@@ -227,7 +229,7 @@ function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
 </div>
 <table>
   <thead><tr>
-    <th>DATE</th><th>DAY</th><th>#</th><th>TYPE</th>
+    <th>DATE</th><th>DAY</th><th>TYPE</th>
     <th>CLIENT / ADDRESS</th><th>CITY</th>
     <th>EATING TIME</th>
     <th class="time-hdr">READY BY</th>
