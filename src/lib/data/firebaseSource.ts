@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import { fb } from "@/lib/firebase/config";
 import { blobToDataUrl } from "@/lib/image";
-import type { Budget, CateringEvent, City, Employee, Expense, MeterReading, Revenue, Task, UtilityItem, DayEntry } from "@/types";
+import type { Budget, CateringEvent, City, Employee, Expense, MeterReading, Revenue, Task, TourStop, UtilityItem, DayEntry } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 const iso = (v: unknown): string | null =>
@@ -191,5 +191,27 @@ export const firebaseSource: DataSource = {
   },
   async deleteUtilityItem(cityId, id) {
     await deleteDoc(doc(fb().db, "cities", cityId, "utilityItems", id));
+  },
+
+  subscribeTourStops(cityId, weekMonday, cb) {
+    const q = query(
+      collection(fb().db, "cities", cityId, "tourStops"),
+      where("weekMonday", "==", weekMonday),
+      orderBy("sortOrder"),
+    );
+    return onSnapshot(q, (snap) =>
+      cb(snap.docs.map((d) => ({ ...(d.data() as TourStop), id: d.id }))),
+    );
+  },
+  async setTourStop(cityId, stop: { id?: string; [k: string]: unknown }) {
+    if (stop.id) {
+      await setDoc(doc(fb().db, "cities", cityId, "tourStops", stop.id as string), { ...stop, updatedAt: new Date().toISOString() }, { merge: true });
+      return stop.id as string;
+    }
+    const r = await addDoc(collection(fb().db, "cities", cityId, "tourStops"), { ...stop, updatedAt: new Date().toISOString() });
+    return r.id;
+  },
+  async deleteTourStop(cityId, id) {
+    await deleteDoc(doc(fb().db, "cities", cityId, "tourStops", id));
   },
 };

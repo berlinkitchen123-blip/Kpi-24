@@ -45,6 +45,7 @@ const Catering = lazy(lazyRetry(() => import("@/features/catering/Catering").the
 const Fuel = lazy(lazyRetry(() => import("@/features/fuel/Fuel").then((m) => ({ default: m.Fuel }))));
 const Employees = lazy(lazyRetry(() => import("@/features/employees/Employees").then((m) => ({ default: m.Employees }))));
 const Reports = lazy(lazyRetry(() => import("@/features/reports/Reports").then((m) => ({ default: m.Reports }))));
+const Tours = lazy(lazyRetry(() => import("@/features/tours/Tours").then((m) => ({ default: m.Tours }))));
 
 const SCREENS: Record<string, ReactElement> = {
   "/settings": <Settings />,
@@ -58,6 +59,7 @@ const SCREENS: Record<string, ReactElement> = {
   "/daily-entry": <DailyEntry />,
   "/financials": <Financials />,
   "/catering": <Catering />,
+  "/tours": <Tours />,
   "/fuel": <Fuel />,
   "/employees": <Employees />,
   "/reports": <Reports />,

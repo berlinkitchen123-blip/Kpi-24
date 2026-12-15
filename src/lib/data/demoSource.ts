@@ -267,6 +267,11 @@ export const demoSource: DataSource = {
     if (i >= 0) utilityItems.splice(i, 1);
     emit();
   },
+
+  // Tour stops — in-memory demo
+  subscribeTourStops(_c, _w, cb) { cb([]); return () => {}; },
+  async setTourStop(_c, stop) { return stop.id ?? "demo-stop"; },
+  async deleteTourStop() {},
 };
 
 /** Demo-only helper to simulate a sync run. */

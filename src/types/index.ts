@@ -181,6 +181,29 @@ export interface CategoryKpi {
   perDish: number;
 }
 
+export type StopType = "DELIVERY" | "DELIVERY SETUP" | "TESTING" | "PICKUP ONLY";
+
+/** cities/{cityId}/tourStops/{id} — one row in the weekly driver charge sheet */
+export interface TourStop {
+  id: string;
+  weekMonday: string;    // "2026-12-07"
+  date: string;          // "2026-12-09"
+  day: string;           // "Wed"
+  stopNum: string;       // "1" "2" "" for standalone daily lunch
+  type: StopType;
+  clientName: string;
+  address: string;
+  city: string;
+  distance: string;      // "~50 km" | "same tour"
+  deliveryTime: string;  // "11:00–11:30"
+  eatingTime: string;    // "12:30"
+  pickup: string;        // "Thu 10.12" | "after delivery" | "—"
+  invoiceAmount: string; // "150 € + VAT" | "SAME TOUR" | "TO AGREE"
+  notes: string;
+  sortOrder: number;
+  updatedAt: string;
+}
+
 /** Headline numbers, calculated from expenses + revenue + budgets. */
 export interface KpiSnapshot {
   month: string;
