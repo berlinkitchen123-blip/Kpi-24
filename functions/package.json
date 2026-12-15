@@ -9,6 +9,12 @@
     "build": "tsc",
     "deploy": "firebase deploy --only functions"
   },
-  "dependencies": { "firebase-admin": "^13.0.0", "firebase-functions": "^6.0.0" },
-  "devDependencies": { "typescript": "^5.6.0" }
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0",
+    "mysql2": "^3.27.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
 }
