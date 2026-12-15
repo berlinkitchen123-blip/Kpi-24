@@ -4,7 +4,9 @@
  * Two PDF downloads: Driver (with invoice) and Kitchen (with time calculations).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChefHat, Plus, Trash2, Truck } from "lucide-react";
+import { ChefHat, Plus, RefreshCw, Trash2, Truck } from "lucide-react";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import { fb } from "@/lib/firebase/config";
 import { data } from "@/lib/data";
 import { useTourStops } from "@/hooks/useLive";
 import { useAuth } from "@/hooks/useAuth";
@@ -286,6 +288,26 @@ export function Tours() {
   const prevWeek = () => setWeekMon((w) => addDays(w, -7));
   const nextWeek = () => setWeekMon((w) => addDays(w, 7));
 
+  // Sync from BB Replica + Notion via Cloud Function
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState("");
+  const syncFromDB = useCallback(async () => {
+    if (!cityId) return;
+    setSyncing(true);
+    setSyncMsg("");
+    try {
+      const { app } = fb();
+      const fns = getFunctions(app, "europe-west3");
+      const fn = httpsCallable<{ cityId: string; weekMonday: string }, { message: string }>(fns, "syncTourPlan");
+      const result = await fn({ cityId, weekMonday: weekMon });
+      setSyncMsg(result.data.message);
+    } catch (e: unknown) {
+      setSyncMsg((e as Error).message ?? "Sync failed");
+    } finally {
+      setSyncing(false);
+    }
+  }, [cityId, weekMon]);
+
   // Save a stop (create or update)
   const saveStop = useCallback(async (stop: TourStop) => {
     if (!cityId) return;
@@ -340,6 +362,16 @@ export function Tours() {
           <button onClick={nextWeek} className="text-muted hover:text-foreground px-1">›</button>
         </div>
 
+        {/* Sync from DB */}
+        <button
+          onClick={syncFromDB}
+          disabled={syncing}
+          className="flex items-center gap-1.5 rounded-md border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+          {syncing ? "Syncing…" : "Sync from DB"}
+        </button>
+
         {/* Downloads */}
         <button
           onClick={downloadDriver}
@@ -356,6 +388,13 @@ export function Tours() {
           Kitchen PDF
         </button>
       </div>
+
+      {/* Sync message */}
+      {syncMsg && (
+        <div className={`rounded-lg px-4 py-2 text-xs font-medium ${syncMsg.includes("failed") || syncMsg.includes("error") ? "bg-red-50 border border-red-200 text-red-700" : "bg-blue-50 border border-blue-200 text-blue-700"}`}>
+          {syncMsg}
+        </div>
+      )}
 
       {/* Kitchen time reference */}
       <div className="rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-xs text-green-800">
