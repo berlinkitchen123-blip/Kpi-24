@@ -33,15 +33,15 @@ export const firebaseSource: DataSource = {
   async listCities(cityIds) {
     const { db } = fb();
     const snaps = await Promise.all(cityIds.map((id) => getDoc(doc(db, "cities", id))));
-    const existing = snaps.filter((s) => s.exists()).map((s) => ({ id: s.id, ...(s.data() as Omit<City, "id">) }));
-    // If a city doc doesn't exist yet (e.g. "remscheid" on first use), auto-create it
-    // so cityId resolves and all CRUD (addStop, etc.) works immediately.
-    const missing = cityIds.filter((id) => !existing.some((c) => c.id === id));
-    for (const id of missing) {
-      await setDoc(doc(db, "cities", id), { name: id.charAt(0).toUpperCase() + id.slice(1) }, { merge: true });
-      existing.push({ id, name: id.charAt(0).toUpperCase() + id.slice(1) });
-    }
-    return existing;
+    // Return every requested cityId — even when its doc doesn't exist yet.
+    // The city doc is created by an admin script; subcollection writes (tourStops,
+    // expenses, etc.) work without it, so we synthesise a City object here.
+    return cityIds.map((id, i) => {
+      const snap = snaps[i];
+      return snap.exists()
+        ? { id: snap.id, ...(snap.data() as Omit<City, "id">) }
+        : { id, name: id.charAt(0).toUpperCase() + id.slice(1) };
+    });
   },
 
   subscribeTasks(cityId, cb) {
