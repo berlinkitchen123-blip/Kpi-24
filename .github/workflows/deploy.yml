@@ -1,10 +1,13 @@
 name: Deploy
 
-# Push to main -> build web app -> deploy hosting + Firestore rules.
-# Cloud Functions need the Blaze plan (Google requirement, not our choice) so
-# they're left out for now; add "functions" back to --only once Blaze is on.
-# Needs one GitHub secret (Settings -> Secrets and variables -> Actions):
-#   FIREBASE_SERVICE_ACCOUNT  = JSON of the Firebase service account key (never commit it)
+# Push to main → build web app + Cloud Functions → deploy all to Firebase.
+#
+# Required GitHub secrets (repo Settings → Secrets and variables → Actions):
+#   FIREBASE_SERVICE_ACCOUNT  JSON of the Firebase service account key
+#   BB_MYSQL_HOST             BB Replica hostname
+#   BB_MYSQL_USER             DB username
+#   BB_MYSQL_PASS             DB password
+#   BB_MYSQL_DB               Database name (bellabona)
 on:
   push:
     branches: [main]
@@ -27,17 +30,36 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install
+      - name: Install web app dependencies
         run: npm ci
+
+      - name: Install Cloud Functions dependencies
+        run: npm ci
+        working-directory: functions
 
       - name: Build web app
         # Firebase web config comes from .env.production (public values, safe to commit)
         run: npm run build
+
+      - name: Build Cloud Functions
+        run: npm run build
+        working-directory: functions
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
 
+      - name: Set Firebase secrets (BB Replica credentials)
+        run: |
+          echo -n "${{ secrets.BB_MYSQL_HOST }}" | gcloud secrets create BB_MYSQL_HOST --data-file=- 2>/dev/null || \
+          echo -n "${{ secrets.BB_MYSQL_HOST }}" | gcloud secrets versions add BB_MYSQL_HOST --data-file=-
+          echo -n "${{ secrets.BB_MYSQL_USER }}" | gcloud secrets create BB_MYSQL_USER --data-file=- 2>/dev/null || \
+          echo -n "${{ secrets.BB_MYSQL_USER }}" | gcloud secrets versions add BB_MYSQL_USER --data-file=-
+          echo -n "${{ secrets.BB_MYSQL_PASS }}" | gcloud secrets create BB_MYSQL_PASS --data-file=- 2>/dev/null || \
+          echo -n "${{ secrets.BB_MYSQL_PASS }}" | gcloud secrets versions add BB_MYSQL_PASS --data-file=-
+          echo -n "${{ secrets.BB_MYSQL_DB }}" | gcloud secrets create BB_MYSQL_DB --data-file=- 2>/dev/null || \
+          echo -n "${{ secrets.BB_MYSQL_DB }}" | gcloud secrets versions add BB_MYSQL_DB --data-file=-
+
       - name: Deploy to Firebase
-        run: npx --yes firebase-tools@latest deploy --project "kpi-24" --only hosting,firestore --non-interactive --force
+        run: npx --yes firebase-tools@latest deploy --project "kpi-24" --only hosting,firestore,functions --non-interactive --force
