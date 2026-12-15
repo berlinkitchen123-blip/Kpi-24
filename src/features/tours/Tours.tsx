@@ -4,7 +4,7 @@
  * Two PDF downloads: Driver (with invoice) and Kitchen (with time calculations).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChefHat, ClipboardPaste, Plus, Trash2, Truck } from "lucide-react";
+import { ChefHat, ChevronDown, ChevronUp, ClipboardPaste, Plus, Trash2, Truck } from "lucide-react";
 import { data } from "@/lib/data";
 import { useTourStops } from "@/hooks/useLive";
 import { useAuth } from "@/hooks/useAuth";
@@ -281,6 +281,7 @@ export function Tours() {
   const [weekMon, setWeekMon] = useState(todayMonday);
   const stops = useTourStops(weekMon) ?? [];
   const saving = useRef(false);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null); // stopId awaiting confirm
 
   // Navigate weeks
   const prevWeek = () => setWeekMon((w) => addDays(w, -7));
@@ -342,11 +343,25 @@ export function Tours() {
     await data.setTourStop(cityId, emptyStop(weekMon, date, maxOrder + 1));
   }, [cityId, stops, weekMon]);
 
-  // Delete a stop
+  // Delete a stop (inline confirm — no browser dialog)
   const deleteStop = useCallback(async (id: string) => {
-    if (!cityId || !confirm("Delete this stop?")) return;
+    if (!cityId) return;
     await data.deleteTourStop(cityId, id);
+    setConfirmDelete(null);
   }, [cityId]);
+
+  // Move a stop up or down within its day
+  const moveStop = useCallback(async (stop: TourStop, dir: "up" | "down") => {
+    if (!cityId) return;
+    const dayStops = stops.filter((s) => s.date === stop.date).sort((a, b) => a.sortOrder - b.sortOrder);
+    const idx = dayStops.findIndex((s) => s.id === stop.id);
+    const swapIdx = dir === "up" ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= dayStops.length) return;
+    const other = dayStops[swapIdx];
+    // Swap sortOrders
+    await data.setTourStop(cityId, { ...stop, sortOrder: other.sortOrder });
+    await data.setTourStop(cityId, { ...other, sortOrder: stop.sortOrder });
+  }, [cityId, stops]);
 
   // PDF downloads
   const downloadDriver = () => {
@@ -468,7 +483,7 @@ export function Tours() {
                       <th className="px-2 py-1.5 w-28">PICKUP</th>
                       <th className="px-2 py-1.5 w-32">INVOICE</th>
                       <th className="px-2 py-1.5 min-w-[160px]">NOTES</th>
-                      <th className="px-2 py-1.5 w-8"></th>
+                      <th className="px-2 py-1.5 w-20"></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -547,11 +562,36 @@ export function Tours() {
                             <EditCell value={stop.notes} onChange={(v) => patch(stop, "notes", v)} placeholder="Notes…" multiline className="text-muted" />
                           </td>
 
-                          {/* Delete */}
+                          {/* Move + Delete */}
                           <td className="px-2 py-1 border-b border-border">
-                            <button onClick={() => deleteStop(stop.id)} className="text-red-400 hover:text-red-600 p-0.5">
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="flex items-center gap-0.5">
+                              <button
+                                onClick={() => moveStop(stop, "up")}
+                                disabled={idx === 0}
+                                className="text-slate-400 hover:text-slate-700 disabled:opacity-20 p-0.5"
+                                title="Move up"
+                              >
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => moveStop(stop, "down")}
+                                disabled={idx === dayStops.length - 1}
+                                className="text-slate-400 hover:text-slate-700 disabled:opacity-20 p-0.5"
+                                title="Move down"
+                              >
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              </button>
+                              {confirmDelete === stop.id ? (
+                                <>
+                                  <button onClick={() => deleteStop(stop.id)} className="text-red-600 text-[10px] font-bold px-1 hover:underline">Yes</button>
+                                  <button onClick={() => setConfirmDelete(null)} className="text-slate-500 text-[10px] px-0.5 hover:underline">No</button>
+                                </>
+                              ) : (
+                                <button onClick={() => setConfirmDelete(stop.id)} className="text-red-400 hover:text-red-600 p-0.5" title="Delete">
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
