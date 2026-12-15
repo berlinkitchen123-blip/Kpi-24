@@ -51,15 +51,23 @@ jobs:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
 
       - name: Set Firebase secrets (BB Replica credentials)
+        # Only runs when secrets are configured; skips silently otherwise.
+        if: ${{ secrets.BB_MYSQL_HOST != '' }}
+        env:
+          BB_MYSQL_HOST: ${{ secrets.BB_MYSQL_HOST }}
+          BB_MYSQL_USER: ${{ secrets.BB_MYSQL_USER }}
+          BB_MYSQL_PASS: ${{ secrets.BB_MYSQL_PASS }}
+          BB_MYSQL_DB: ${{ secrets.BB_MYSQL_DB }}
         run: |
-          echo -n "${{ secrets.BB_MYSQL_HOST }}" | gcloud secrets create BB_MYSQL_HOST --data-file=- 2>/dev/null || \
-          echo -n "${{ secrets.BB_MYSQL_HOST }}" | gcloud secrets versions add BB_MYSQL_HOST --data-file=-
-          echo -n "${{ secrets.BB_MYSQL_USER }}" | gcloud secrets create BB_MYSQL_USER --data-file=- 2>/dev/null || \
-          echo -n "${{ secrets.BB_MYSQL_USER }}" | gcloud secrets versions add BB_MYSQL_USER --data-file=-
-          echo -n "${{ secrets.BB_MYSQL_PASS }}" | gcloud secrets create BB_MYSQL_PASS --data-file=- 2>/dev/null || \
-          echo -n "${{ secrets.BB_MYSQL_PASS }}" | gcloud secrets versions add BB_MYSQL_PASS --data-file=-
-          echo -n "${{ secrets.BB_MYSQL_DB }}" | gcloud secrets create BB_MYSQL_DB --data-file=- 2>/dev/null || \
-          echo -n "${{ secrets.BB_MYSQL_DB }}" | gcloud secrets versions add BB_MYSQL_DB --data-file=-
+          set_secret() {
+            local name=$1 val=$2
+            echo -n "$val" | gcloud secrets create "$name" --data-file=- 2>/dev/null || \
+            echo -n "$val" | gcloud secrets versions add "$name" --data-file=-
+          }
+          set_secret BB_MYSQL_HOST "$BB_MYSQL_HOST"
+          set_secret BB_MYSQL_USER "$BB_MYSQL_USER"
+          set_secret BB_MYSQL_PASS "$BB_MYSQL_PASS"
+          set_secret BB_MYSQL_DB   "$BB_MYSQL_DB"
 
       - name: Deploy to Firebase
         run: npx --yes firebase-tools@latest deploy --project "kpi-24" --only hosting,firestore,functions --non-interactive --force
