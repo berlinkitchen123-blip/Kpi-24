@@ -86,98 +86,170 @@ function emptyStop(weekMonday: string, date: string, sortOrder: number): Omit<To
 
 // ── PDF Generation ────────────────────────────────────────────────────────────
 
+const TYPE_PILL: Record<StopType, string> = {
+  "DELIVERY":       "background:#fee2e2;color:#991b1b;",
+  "DELIVERY SETUP": "background:#ffedd5;color:#9a3412;",
+  "TESTING":        "background:#dbeafe;color:#1e40af;",
+  "PICKUP ONLY":    "background:#f1f5f9;color:#475569;",
+};
+
+function dayBand(date: string): string {
+  const d = new Date(date + "T12:00:00");
+  const day = d.toLocaleDateString("en-GB", { weekday: "long" }).toUpperCase();
+  const dm  = d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  return `<tr class="day-band"><td colspan="9"><span class="day-name">${day}</span><span class="day-date">${dm}</span></td></tr>`;
+}
+
 function buildDriverHTML(stops: TourStop[], weekMon: string): string {
-  // Sort by date then sortOrder so the PDF always reads Mon → Tue → … regardless of Firestore insertion order
   const sorted = [...stops].sort((a, b) => a.date !== b.date ? a.date.localeCompare(b.date) : a.sortOrder - b.sortOrder);
-  const rows = sorted.map((s) => `
-    <tr>
-      <td class="date bold">${fmtDate(s.date)}</td>
-      <td class="day">${fmtDay(s.date)}</td>
-      <td class="type-badge"><span class="type" style="color:${TYPE_COLORS[s.type] ?? '#888'}">${s.type}</span></td>
-      <td class="location"><strong>${s.clientName}</strong><br><span class="addr">${s.address}</span></td>
-      <td class="city bold" style="color:${s.city === "Dortmund" ? "#1e40af" : "#b91c1c"}">${s.city}</td>
-      <td class="center">${s.distance}</td>
-      <td class="center bold">${s.deliveryTime}</td>
-      <td class="center bold">${s.eatingTime || "—"}</td>
-      <td class="center">${s.pickup || "—"}</td>
-      <td class="invoice">${s.invoiceAmount || ""}</td>
+
+  // Group by date, inject a day-band header row before each new date
+  let lastDate = "";
+  const rows = sorted.map((s) => {
+    const band = s.date !== lastDate ? dayBand(s.date) : "";
+    lastDate = s.date;
+    const pill = TYPE_PILL[s.type] ?? "background:#e5e7eb;color:#374151;";
+    const cityColor = s.city === "Dortmund" ? "#1d4ed8" : "#b91c1c";
+    return `${band}<tr>
+      <td class="type-cell"><span class="pill" style="${pill}">${s.type}</span></td>
+      <td class="loc"><strong>${s.clientName}</strong><div class="addr">${s.address}</div></td>
+      <td class="city" style="color:${cityColor}">${s.city}</td>
+      <td class="mono center">${s.distance}</td>
+      <td class="mono center bold time">${s.deliveryTime || "—"}</td>
+      <td class="mono center bold time">${s.eatingTime || "—"}</td>
+      <td class="center pickup">${s.pickup || "—"}</td>
+      <td class="invoice">${s.invoiceAmount || "—"}</td>
       <td class="notes">${s.notes}</td>
-    </tr>`).join("");
+    </tr>`;
+  }).join("");
+
+  const totalInvoiced = sorted.reduce((sum, s) => {
+    const m = s.invoiceAmount?.match(/(\d+)/); return sum + (m ? +m[1] : 0);
+  }, 0);
 
   return `<!DOCTYPE html><html><head><meta charset="UTF-8">
 <title>Driver Charge Sheet — NRW ${fmtWeekLabel(weekMon)}</title>
 <style>
-  @page { size: A4 landscape; margin: 12mm 8mm; }
-  * { box-sizing: border-box; font-family: Arial, sans-serif; }
-  body { font-size: 8pt; color: #111; }
-  .header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:6px; }
-  .logo { font-size:14pt; font-weight:800; }
-  .logo sub { font-size:7pt; font-weight:400; letter-spacing:2px; display:block; }
-  .title-block { text-align:center; }
-  .title-block h1 { font-size:18pt; font-weight:900; letter-spacing:2px; margin:0; }
-  .title-block p { color:#ca8a04; font-weight:700; font-size:9pt; margin:2px 0 0; }
-  .pickup-box { background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:6px 10px; font-size:7.5pt; }
-  .pickup-box strong { color:#166534; font-size:8pt; }
-  .intro { font-size:7.5pt; color:#374151; margin:4px 0 6px; }
-  table { width:100%; border-collapse:collapse; font-size:7.5pt; }
-  thead th { background:#1e293b; color:#fff; padding:5px 4px; text-align:left; font-size:7pt; white-space:nowrap; }
-  tbody tr { border-bottom:1px solid #e5e7eb; }
-  tbody tr:nth-child(even) { background:#f8fafc; }
-  td { padding:4px; vertical-align:top; }
+  @page { size: A4 landscape; margin: 10mm 8mm; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size:8pt; color:#111; background:#fff; }
+
+  /* ── Page header ── */
+  .ph { display:flex; align-items:stretch; background:#0f172a; color:#fff; border-radius:6px; margin-bottom:8px; overflow:hidden; }
+  .ph-logo { padding:10px 14px; border-right:1px solid rgba(255,255,255,.12); display:flex; flex-direction:column; justify-content:center; min-width:110px; }
+  .ph-logo .brand { font-size:13pt; font-weight:800; letter-spacing:-.3px; }
+  .ph-logo .tagline { font-size:5.5pt; letter-spacing:3px; color:#94a3b8; margin-top:1px; }
+  .ph-title { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:10px; }
+  .ph-title h1 { font-size:16pt; font-weight:900; letter-spacing:3px; text-transform:uppercase; }
+  .ph-title p { font-size:8pt; color:#fbbf24; font-weight:600; letter-spacing:1px; margin-top:3px; }
+  .ph-addr { padding:10px 14px; border-left:1px solid rgba(255,255,255,.12); display:flex; flex-direction:column; justify-content:center; min-width:140px; }
+  .ph-addr .lbl { font-size:5.5pt; letter-spacing:2px; color:#94a3b8; text-transform:uppercase; }
+  .ph-addr .val { font-size:7.5pt; font-weight:600; margin-top:2px; line-height:1.4; }
+
+  /* ── Caption ── */
+  .caption { font-size:6.5pt; color:#64748b; margin-bottom:5px; padding:0 2px; }
+
+  /* ── Table ── */
+  table { width:100%; border-collapse:collapse; }
+  thead tr { background:#1e293b; }
+  thead th { color:#cbd5e1; font-size:6pt; font-weight:600; letter-spacing:.8px; text-transform:uppercase; padding:5px 6px; text-align:left; border-bottom:2px solid #334155; white-space:nowrap; }
+  thead th.c { text-align:center; }
+
+  tbody tr { border-bottom:1px solid #f1f5f9; }
+  tbody tr:nth-child(odd):not(.day-band) { background:#fff; }
+  tbody tr:nth-child(even):not(.day-band) { background:#f8fafc; }
+  tbody tr:hover { background:#f0f9ff; }
+  td { padding:5px 6px; vertical-align:top; }
+
+  /* ── Day band ── */
+  .day-band td { background:#334155; padding:4px 8px; border:none; }
+  .day-name { font-size:7.5pt; font-weight:800; letter-spacing:1.5px; color:#fff; text-transform:uppercase; margin-right:10px; }
+  .day-date { font-size:6.5pt; color:#94a3b8; letter-spacing:.5px; }
+
+  /* ── Type pill ── */
+  .pill { display:inline-block; padding:1px 6px; border-radius:9px; font-size:5.5pt; font-weight:700; letter-spacing:.5px; text-transform:uppercase; white-space:nowrap; }
+  .type-cell { white-space:nowrap; vertical-align:middle; }
+
+  /* ── Cells ── */
+  .loc strong { font-size:7.5pt; font-weight:700; display:block; }
+  .addr { font-size:6.5pt; color:#64748b; margin-top:1px; line-height:1.3; }
+  .city { font-size:7.5pt; font-weight:700; white-space:nowrap; vertical-align:middle; }
+  .mono { font-family: 'Courier New', monospace; }
   .bold { font-weight:700; }
   .center { text-align:center; }
-  .date { font-size:9pt; white-space:nowrap; }
-  .day { color:#9ca3af; }
-  .badge { display:inline-block; width:16px; height:16px; border-radius:50%; color:#fff; font-size:7pt; font-weight:700; text-align:center; line-height:16px; }
-  .type { font-size:6.5pt; font-weight:700; text-transform:uppercase; }
-  .location strong { font-size:8pt; }
-  .addr { color:#6b7280; font-size:7pt; }
-  .city { font-size:8pt; white-space:nowrap; }
-  .invoice { font-weight:700; white-space:nowrap; color:#166534; }
-  .notes { color:#374151; font-size:7pt; max-width:200px; }
-  tfoot td { background:#1e293b; color:#fff; font-weight:700; padding:5px 4px; }
+  .time { font-size:9pt; }
+  .pickup { font-size:6.5pt; color:#475569; }
+  .invoice { font-weight:800; font-size:8pt; color:#15803d; white-space:nowrap; vertical-align:middle; }
+  .notes { font-size:6.5pt; color:#374151; line-height:1.4; max-width:180px; }
+
+  /* ── Footer ── */
+  .foot { margin-top:6px; display:flex; justify-content:space-between; align-items:center; padding:5px 10px; background:#0f172a; border-radius:4px; color:#fff; font-size:7pt; }
+  .foot .total { font-weight:800; font-size:9pt; color:#4ade80; }
+
   @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
 </style></head><body>
-<div class="header">
-  <div class="logo">Bella &amp; Bona<sub>F O O D &nbsp; C R E A T O R S</sub></div>
-  <div class="title-block">
-    <h1>DRIVER CHARGE SHEET</h1>
-    <p>NRW ROUTES &middot; ${fmtWeekLabel(weekMon).toUpperCase()}</p>
+
+<div class="ph">
+  <div class="ph-logo">
+    <div class="brand">Bella &amp; Bona</div>
+    <div class="tagline">Food Creators</div>
   </div>
-  <div class="pickup-box"><strong>KITCHEN PICKUP (START &amp; END)</strong><br>Adlerstraße 5, 42859 Remscheid</div>
+  <div class="ph-title">
+    <h1>Driver Charge Sheet</h1>
+    <p>NRW Routes &nbsp;·&nbsp; ${fmtWeekLabel(weekMon)}</p>
+  </div>
+  <div class="ph-addr">
+    <div class="lbl">Kitchen Pickup</div>
+    <div class="val">Adlerstraße 5<br>42859 Remscheid</div>
+  </div>
 </div>
-<p class="intro">Week plan for the logistics partner. <strong>Invoice Amount</strong> is the agreed charge per route or tour, excluding VAT. Where stops share a tour, the charge is shown once on the first stop and the rest read <em>same tour</em> — pickups are included.</p>
+
+<p class="caption">Invoice Amount is the agreed charge per route, excl. VAT. Where stops share a tour, charge appears once on the first stop — others read "same tour". Pickups included.</p>
+
 <table>
   <thead><tr>
-    <th>DATE<br>(2026)</th><th>DAY</th><th>TYPE</th>
-    <th>ORDER / LOCATION (ADDRESS)</th><th>CITY</th>
-    <th>APPROX.<br>DISTANCE</th><th>DELIVERY<br>TIME</th>
-    <th>EATING<br>TIME</th><th>PICKUP</th>
-    <th>INVOICE<br>AMOUNT</th><th>NOTES</th>
+    <th>Type</th>
+    <th>Client / Address</th>
+    <th>City</th>
+    <th class="c">Distance</th>
+    <th class="c">Delivery</th>
+    <th class="c">Eating</th>
+    <th class="c">Pickup</th>
+    <th>Invoice</th>
+    <th>Notes</th>
   </tr></thead>
   <tbody>${rows}</tbody>
 </table>
+
+<div class="foot">
+  <span>${sorted.length} stop${sorted.length !== 1 ? "s" : ""} · ${[...new Set(sorted.map(s => s.date))].length} days</span>
+  <span class="total">Total invoiced: ${totalInvoiced} € + VAT</span>
+</div>
+
 <script>window.onload=()=>window.print();</script>
 </body></html>`;
 }
 
 function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
-  // Sort by date then sortOrder — same as driver PDF
   const sorted = [...stops].sort((a, b) => a.date !== b.date ? a.date.localeCompare(b.date) : a.sortOrder - b.sortOrder);
+
+  let lastDate = "";
   const rows = sorted
-    .filter((s) => s.type !== "PICKUP ONLY") // kitchen doesn't need pickup-only rows
+    .filter((s) => s.type !== "PICKUP ONLY")
     .map((s) => {
       const t = kitchenTimes(s.eatingTime);
-      return `<tr>
-        <td class="date bold">${fmtDate(s.date)}</td>
-        <td class="day">${fmtDay(s.date)}</td>
-        <td class="type-badge"><span class="type" style="color:${TYPE_COLORS[s.type] ?? '#888'}">${s.type}</span></td>
-        <td class="location"><strong>${s.clientName}</strong><br><span class="addr">${s.address}</span></td>
-        <td class="city bold">${s.city}</td>
-        <td class="center">${s.eatingTime || "—"}</td>
-        <td class="center time-col">${t.readyBy || "—"}</td>
-        <td class="center time-col">${t.dispatch || "—"}</td>
-        <td class="center time-col">${t.leaving || "—"}</td>
+      const band = s.date !== lastDate ? `<tr class="day-band"><td colspan="8"><span class="day-name">${new Date(s.date + "T12:00:00").toLocaleDateString("en-GB",{weekday:"long"}).toUpperCase()}</span><span class="day-date">${new Date(s.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})}</span></td></tr>` : "";
+      lastDate = s.date;
+      const pill = TYPE_PILL[s.type] ?? "background:#e5e7eb;color:#374151;";
+      const hasTime = !!s.eatingTime.trim();
+      return `${band}<tr>
+        <td class="type-cell"><span class="pill" style="${pill}">${s.type}</span></td>
+        <td class="loc"><strong>${s.clientName}</strong><div class="addr">${s.address}</div></td>
+        <td class="city-col">${s.city}</td>
+        <td class="mono center eat">${s.eatingTime || "—"}</td>
+        <td class="mono center t-col ${hasTime ? "gt" : ""}">${t.readyBy || "—"}</td>
+        <td class="mono center t-col ${hasTime ? "gt" : ""}">${t.dispatch || "—"}</td>
+        <td class="mono center t-col ${hasTime ? "gt" : ""}">${t.leaving || "—"}</td>
         <td class="notes">${s.notes}</td>
       </tr>`;
     }).join("");
@@ -185,60 +257,102 @@ function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
   return `<!DOCTYPE html><html><head><meta charset="UTF-8">
 <title>Kitchen Plan — NRW ${fmtWeekLabel(weekMon)}</title>
 <style>
-  @page { size: A4 landscape; margin: 12mm 8mm; }
-  * { box-sizing:border-box; font-family:Arial,sans-serif; }
-  body { font-size:8pt; color:#111; }
-  .header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:6px; }
-  .logo { font-size:14pt; font-weight:800; }
-  .logo sub { font-size:7pt; font-weight:400; letter-spacing:2px; display:block; }
-  .title-block { text-align:center; }
-  .title-block h1 { font-size:18pt; font-weight:900; letter-spacing:2px; margin:0; }
-  .title-block p { color:#ca8a04; font-weight:700; font-size:9pt; margin:2px 0 0; }
-  .info-box { background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:6px 10px; font-size:7.5pt; }
-  .info-box strong { color:#166534; }
-  .legend { font-size:7pt; color:#374151; margin:4px 0 6px; background:#fefce8; border:1px solid #fde68a; border-radius:4px; padding:4px 8px; }
-  table { width:100%; border-collapse:collapse; font-size:7.5pt; }
-  thead th { background:#1e293b; color:#fff; padding:5px 4px; text-align:left; font-size:7pt; white-space:nowrap; }
-  thead th.time-hdr { background:#166534; }
-  tbody tr { border-bottom:1px solid #e5e7eb; }
-  tbody tr:nth-child(even) { background:#f8fafc; }
-  td { padding:4px; vertical-align:top; }
-  .bold { font-weight:700; }
+  @page { size: A4 landscape; margin: 10mm 8mm; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; font-size:8pt; color:#111; background:#fff; }
+
+  /* ── Page header ── */
+  .ph { display:flex; align-items:stretch; background:#14532d; color:#fff; border-radius:6px; margin-bottom:8px; overflow:hidden; }
+  .ph-logo { padding:10px 14px; border-right:1px solid rgba(255,255,255,.15); display:flex; flex-direction:column; justify-content:center; min-width:110px; }
+  .ph-logo .brand { font-size:13pt; font-weight:800; letter-spacing:-.3px; }
+  .ph-logo .tagline { font-size:5.5pt; letter-spacing:3px; color:#bbf7d0; margin-top:1px; }
+  .ph-title { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:10px; }
+  .ph-title h1 { font-size:16pt; font-weight:900; letter-spacing:3px; text-transform:uppercase; }
+  .ph-title p { font-size:8pt; color:#bbf7d0; font-weight:600; letter-spacing:1px; margin-top:3px; }
+  .ph-addr { padding:10px 14px; border-left:1px solid rgba(255,255,255,.15); display:flex; flex-direction:column; justify-content:center; min-width:140px; }
+  .ph-addr .lbl { font-size:5.5pt; letter-spacing:2px; color:#bbf7d0; text-transform:uppercase; }
+  .ph-addr .val { font-size:7.5pt; font-weight:600; margin-top:2px; line-height:1.4; }
+
+  /* ── Legend ── */
+  .legend { font-size:6.5pt; color:#374151; margin-bottom:5px; padding:4px 10px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:4px; }
+  .legend strong { color:#14532d; }
+
+  /* ── Table ── */
+  table { width:100%; border-collapse:collapse; }
+  thead tr { background:#1e293b; }
+  thead th { color:#cbd5e1; font-size:6pt; font-weight:600; letter-spacing:.8px; text-transform:uppercase; padding:5px 6px; text-align:left; border-bottom:2px solid #334155; white-space:nowrap; }
+  thead th.c { text-align:center; }
+  thead th.th-green { background:#14532d; color:#bbf7d0; }
+
+  tbody tr { border-bottom:1px solid #f1f5f9; }
+  tbody tr:nth-child(odd):not(.day-band) { background:#fff; }
+  tbody tr:nth-child(even):not(.day-band) { background:#f0fdf4; }
+  td { padding:5px 6px; vertical-align:top; }
+
+  /* ── Day band ── */
+  .day-band td { background:#166534; padding:4px 8px; border:none; }
+  .day-name { font-size:7.5pt; font-weight:800; letter-spacing:1.5px; color:#fff; text-transform:uppercase; margin-right:10px; }
+  .day-date { font-size:6.5pt; color:#bbf7d0; }
+
+  /* ── Cells ── */
+  .pill { display:inline-block; padding:1px 6px; border-radius:9px; font-size:5.5pt; font-weight:700; letter-spacing:.5px; text-transform:uppercase; white-space:nowrap; }
+  .type-cell { white-space:nowrap; vertical-align:middle; }
+  .loc strong { font-size:7.5pt; font-weight:700; display:block; }
+  .addr { font-size:6.5pt; color:#64748b; margin-top:1px; line-height:1.3; }
+  .city-col { font-size:7.5pt; font-weight:700; color:#0f766e; white-space:nowrap; vertical-align:middle; }
+  .mono { font-family:'Courier New',monospace; }
   .center { text-align:center; }
-  .date { font-size:9pt; white-space:nowrap; }
-  .day { color:#9ca3af; }
-  .badge { display:inline-block; width:16px; height:16px; border-radius:50%; color:#fff; font-size:7pt; font-weight:700; text-align:center; line-height:16px; }
-  .type { font-size:6.5pt; font-weight:700; text-transform:uppercase; }
-  .location strong { font-size:8pt; }
-  .addr { color:#6b7280; font-size:7pt; }
-  .city { font-size:8pt; white-space:nowrap; }
-  .time-col { font-weight:700; color:#166534; font-size:9pt; }
-  .notes { color:#374151; font-size:7pt; }
+  .eat { font-size:9pt; font-weight:700; color:#374151; vertical-align:middle; }
+  .t-col { font-size:9pt; color:#9ca3af; vertical-align:middle; }
+  .t-col.gt { font-weight:800; color:#15803d; }
+  .notes { font-size:6.5pt; color:#374151; line-height:1.4; }
+
+  /* ── Footer ── */
+  .foot { margin-top:6px; display:flex; justify-content:space-between; align-items:center; padding:5px 10px; background:#14532d; border-radius:4px; color:#fff; font-size:7pt; }
+  .foot .info { color:#bbf7d0; font-size:6pt; }
+
   @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
 </style></head><body>
-<div class="header">
-  <div class="logo">Bella &amp; Bona<sub>F O O D &nbsp; C R E A T O R S</sub></div>
-  <div class="title-block">
-    <h1>KITCHEN PRODUCTION PLAN</h1>
-    <p>NRW &middot; ${fmtWeekLabel(weekMon).toUpperCase()}</p>
+
+<div class="ph">
+  <div class="ph-logo">
+    <div class="brand">Bella &amp; Bona</div>
+    <div class="tagline">Food Creators</div>
   </div>
-  <div class="info-box"><strong>KITCHEN</strong><br>Adlerstraße 5, 42859 Remscheid</div>
+  <div class="ph-title">
+    <h1>Kitchen Production Plan</h1>
+    <p>NRW &nbsp;·&nbsp; ${fmtWeekLabel(weekMon)}</p>
+  </div>
+  <div class="ph-addr">
+    <div class="lbl">Kitchen</div>
+    <div class="val">Adlerstraße 5<br>42859 Remscheid</div>
+  </div>
 </div>
+
 <div class="legend">
-  <strong>Time logic:</strong> Ready by = Eating − 2h15m &nbsp;|&nbsp; Dispatch = Eating − 1h45m &nbsp;|&nbsp; Leaving = Eating − 1h15m &nbsp;|&nbsp; Example: Eating 12:30 → Ready 10:15 → Dispatch 10:45 → Leaving 11:15
+  <strong>Time formula:</strong>&nbsp; Ready by = Eating − 2h 15m &nbsp;|&nbsp; Dispatch = Eating − 1h 45m &nbsp;|&nbsp; Leaving = Eating − 1h 15m &nbsp;&nbsp;
+  <strong>Example:</strong>&nbsp; Eating 12:30 → Ready by 10:15 → Dispatch 10:45 → Leaving 11:15
 </div>
+
 <table>
   <thead><tr>
-    <th>DATE</th><th>DAY</th><th>TYPE</th>
-    <th>CLIENT / ADDRESS</th><th>CITY</th>
-    <th>EATING TIME</th>
-    <th class="time-hdr">READY BY</th>
-    <th class="time-hdr">DISPATCH</th>
-    <th class="time-hdr">LEAVING</th>
-    <th>NOTES / DIETARY</th>
+    <th>Type</th>
+    <th>Client / Address</th>
+    <th>City</th>
+    <th class="c">Eating Time</th>
+    <th class="c th-green">Ready By</th>
+    <th class="c th-green">Dispatch</th>
+    <th class="c th-green">Leaving</th>
+    <th>Notes / Dietary</th>
   </tr></thead>
   <tbody>${rows}</tbody>
 </table>
+
+<div class="foot">
+  <span>${sorted.filter(s=>s.type!=="PICKUP ONLY").length} production stop${sorted.filter(s=>s.type!=="PICKUP ONLY").length !== 1 ? "s" : ""}</span>
+  <span class="info">Ready by = eating − 2h 15m &nbsp;|&nbsp; Dispatch = eating − 1h 45m &nbsp;|&nbsp; Leaving = eating − 1h 15m</span>
+</div>
+
 <script>window.onload=()=>window.print();</script>
 </body></html>`;
 }
