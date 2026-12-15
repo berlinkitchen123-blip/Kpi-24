@@ -293,19 +293,26 @@ export function Tours() {
   const [showImport, setShowImport] = useState(false);
 
   const importStops = useCallback(async () => {
-    if (!cityId || !importJson.trim()) return;
+    if (!importJson.trim()) { setImportMsg("❌ Nothing pasted"); return; }
+    if (!cityId) { setImportMsg(`❌ Not logged in (cityId missing)`); return; }
     setImporting(true);
     setImportMsg("");
     try {
-      const parsed = JSON.parse(importJson) as Omit<import("@/types").TourStop, "id" | "updatedAt">[];
+      const parsed = JSON.parse(importJson) as Record<string, unknown>[];
       if (!Array.isArray(parsed)) throw new Error("JSON must be an array");
       // Delete existing stops for this week
-      for (const s of stops) await data.deleteTourStop(cityId, s.id);
+      for (const s of stops) {
+        try { await data.deleteTourStop(cityId, s.id); } catch { /* ignore */ }
+      }
       // Insert new stops
-      for (const s of parsed) await data.setTourStop(cityId, { ...s, weekMonday: weekMon });
-      setImportMsg(`✅ Imported ${parsed.length} stops`);
+      let count = 0;
+      for (const s of parsed) {
+        await data.setTourStop(cityId, { ...(s as Parameters<typeof data.setTourStop>[1]), weekMonday: weekMon });
+        count++;
+      }
+      setImportMsg(`✅ Imported ${count} stops for week ${weekMon} into city "${cityId}"`);
       setImportJson("");
-      setShowImport(false);
+      // Don't close — keep panel open so user can see the message
     } catch (e: unknown) {
       setImportMsg(`❌ ${(e as Error).message}`);
     } finally {
