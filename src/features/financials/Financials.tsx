@@ -579,6 +579,103 @@ export function Financials() {
     ws["!rows"] = [{ hpt: 22 }, { hpt: 20 }, ...Array(rows.length - 2).fill({ hpt: 18 })];
 
     XLSX.utils.book_append_sheet(wb, ws, "Financials RS");
+
+    // ── Weekly Summary sheet — always added, Mon–Sat single column ──────────
+    {
+      // Mon–Sat range for the selected week
+      const wSat = new Date(selectedWeek + "T12:00:00"); wSat.setDate(wSat.getDate() + 5);
+      const weekSat = wSat.toISOString().slice(0, 10);
+      const wDays  = Object.values(dayData ?? {}).filter((d) => d.id >= selectedWeek && d.id <= weekSat);
+      const wCats  = (cateringEvents ?? []).filter((e) => e.date >= selectedWeek && e.date <= weekSat);
+      const wExps  = (allExpenses ?? []).filter((e) => e.date >= selectedWeek && e.date <= weekSat);
+      const w = pl(sumDays(wDays, wCats, wExps, utilityItems ?? [], employees ?? [], selectedWeek, weekSat));
+
+      const wRows: XLSX.CellObject[][] = [];
+      const WER = () => wRows.length + 1;   // 1-based Excel row for NEXT push
+      const D = "B";                         // data column letter
+
+      // Helpers reusing same style factories (mk/sec/lbl/inp/cat/tot/pctV/blk/catI/emp from outer scope)
+      const wSec  = (t: string) => [sec(t),  mk("", { font: { ...baseFont, bold: true, color: { rgb: SEC_FG } }, fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" } })];
+      const wInp  = (label: string, v: number | null) => [lbl(label), inp(v)];
+      const wCat  = (label: string, v: number | null) => [lbl(label), cat(v)];
+      const wBlk  = (label: string, v: number | null, f?: string) => [lbl(label), blk(v, f)];
+      const wTot  = (label: string, v: number | null, f?: string) => [lbl(label, true), tot(v, f)];
+      const wPct  = (label: string, v: number | null, f?: string) => [lbl(label), pctV(v, f)];
+      const wCatI = (label: string, v: number | null) => [lbl(label), mk(v, { font: { ...baseFont, color: { rgb: CAT_FG } }, alignment: { horizontal: "right" } }, undefined, intF)];
+      const wEmp  = () => [emp(), emp()];
+      const f = (r: number) => `${D}${r}`;  // e.g. "B5"
+
+      // ── Title rows ──
+      const weekLabel = `${selectedWeek}  →  ${weekSat}  (Mon – Sat)`;
+      wRows.push([
+        mk("BELLA & BONA  ·  Remscheid  —  Weekly P&L", { font: { ...baseFont, bold: true, color: { rgb: SEC_FG } }, fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" }, alignment: { horizontal: "left" } }),
+        mk("", { fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" } }),
+      ]);
+      wRows.push([
+        mk(weekLabel, { font: { ...baseFont, bold: true }, alignment: { horizontal: "left" } }),
+        mk("Week total", { font: { ...baseFont, bold: true, color: { rgb: INP_FG } }, fill: { fgColor: { rgb: INP_BG }, patternType: "solid" }, alignment: { horizontal: "center" } }),
+      ]);
+      wRows.push(wEmp());
+
+      // ── REVENUE ──
+      wRows.push(wSec("REVENUE"));
+      const W_LR = WER(); wRows.push(wInp("Daily Lunch revenue (net)", w.lunchRevenue));
+      const W_CR = WER(); wRows.push(wCat("Catering revenue (net)", w.cateringRevenue));
+      const W_OR = WER(); wRows.push(wInp("Other revenue", w.otherRevenue));
+      const W_TR = WER(); wRows.push(wTot("Total Revenue", w.totalRev, `=${f(W_LR)}+${f(W_CR)}+${f(W_OR)}`));
+      wRows.push(wEmp());
+
+      // ── COST OF GOODS ──
+      wRows.push(wSec("COST OF GOODS"));
+      const W_LFC = WER(); wRows.push(wInp("Daily Lunch food cost", w.lunchFoodCost));
+      const W_CFC = WER(); wRows.push(wCat("Catering food cost", w.cateringFoodCost));
+      const W_WA  = WER(); wRows.push(wInp("Waste", w.waste));
+      const W_TC  = WER(); wRows.push(wTot("Total COGS", w.totalCOGS, `=${f(W_LFC)}+${f(W_CFC)}+${f(W_WA)}`));
+      wRows.push(wPct("   Food cost % of revenue", w.fcPct, `=IF(${f(W_TR)}<>0,${f(W_TC)}/${f(W_TR)},0)`));
+      wRows.push(wEmp());
+      const W_GM  = WER(); wRows.push(wTot("Gross Margin", w.gm, `=${f(W_TR)}-${f(W_TC)}`));
+      wRows.push(wPct("   % of revenue", w.gmPct, `=IF(${f(W_TR)}<>0,${f(W_GM)}/${f(W_TR)},0)`));
+      wRows.push(wEmp());
+
+      // ── DELIVERY & LOGISTICS ──
+      wRows.push(wSec("DELIVERY & LOGISTICS"));
+      const W_LD  = WER(); wRows.push(wInp("Delivery cost – Daily Lunch", w.lunchDelivery));
+      const W_CD  = WER(); wRows.push(wCat("Delivery cost – Catering", w.cateringDelivery));
+      const W_OL  = WER(); wRows.push(wBlk("Other Logistics", w.logisticsCost));
+      const W_TD  = WER(); wRows.push(wTot("Total Delivery", w.delivTot, `=${f(W_LD)}+${f(W_CD)}+${f(W_OL)}`));
+      wRows.push(wPct("   % of revenue", w.delivPct, `=IF(${f(W_TR)}<>0,${f(W_TD)}/${f(W_TR)},0)`));
+      const W_PP  = WER(); wRows.push(wBlk("Payment & Packaging (3%)", w.packPay, `=${f(W_TR)}*0.03`));
+      wRows.push(wEmp());
+      const W_CM1 = WER(); wRows.push(wTot("CM1", w.cm1, `=${f(W_GM)}-${f(W_TD)}-${f(W_PP)}`));
+      wRows.push(wPct("   % of revenue", w.cm1Pct, `=IF(${f(W_TR)}<>0,${f(W_CM1)}/${f(W_TR)},0)`));
+      wRows.push(wEmp());
+
+      // ── FIXED COSTS ──
+      wRows.push(wSec("FIXED COSTS"));
+      const W_KS  = WER(); wRows.push(wBlk("Kitchen cost (staff)", w.kitchenStaffCost));
+      wRows.push(wPct("   % of revenue", w.staffPct, `=IF(${f(W_TR)}<>0,${f(W_KS)}/${f(W_TR)},0)`));
+      const W_UR  = WER(); wRows.push(wBlk("Utilities & rent / leasing", w.utilitiesRent));
+      wRows.push(wEmp());
+      const W_CM2 = WER(); wRows.push(wTot("CM2 (Operating result)", w.cm2, `=${f(W_CM1)}-${f(W_KS)}-${f(W_UR)}`));
+      wRows.push(wPct("   % of revenue", w.cm2Pct, `=IF(${f(W_TR)}<>0,${f(W_CM2)}/${f(W_TR)},0)`));
+      wRows.push(wEmp());
+
+      // ── KPIs ──
+      wRows.push(wSec("KPIs"));
+      const W_ML  = WER(); wRows.push(wInp("Lunch meals delivered", w.lunchMeals || null));
+      wRows.push(wBlk("   Revenue per lunch meal", w.revPerMeal, `=IF(${f(W_ML)}<>0,${f(W_LR)}/${f(W_ML)},0)`));
+      wRows.push(wCatI("Catering events", w.cateringEventCount || null));
+      wRows.push(wBlk("Marketing Cost", w.marketingCost || null));
+
+      // ── Build Weekly sheet ──
+      const wsW: XLSX.WorkSheet = {};
+      wRows.forEach((row, ri) => row.forEach((cell, ci) => { wsW[XLSX.utils.encode_cell({ r: ri, c: ci })] = cell; }));
+      wsW["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: wRows.length - 1, c: 1 } });
+      wsW["!cols"] = [{ wch: 36 }, { wch: 18 }];
+      wsW["!rows"] = [{ hpt: 22 }, { hpt: 20 }, ...Array(wRows.length - 2).fill({ hpt: 18 })];
+      XLSX.utils.book_append_sheet(wb, wsW, "Weekly Summary");
+    }
+
     const periodLabel = period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear);
     XLSX.writeFile(wb, `financial_rs_${period}_${periodLabel}.xlsx`, { bookType: "xlsx", cellStyles: true });
   };
