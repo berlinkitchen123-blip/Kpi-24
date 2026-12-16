@@ -20,8 +20,8 @@ type FormState = Omit<DayEntry, "id" | "updatedAt">;
 function emptyForm(): FormState {
   return {
     lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0,
-    lunchFoodCost: 0, cateringFoodCost: 0, marketingFoodCost: 0, waste: 0,
-    totalDelivery: 0, logisticsCost: 0, marketingLogisticsCost: 0,
+    lunchFoodCost: 0, cateringFoodCost: 0, waste: 0,
+    totalDelivery: 0, logisticsCost: 0,
     kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0,
     lunchMeals: 0,
   };
@@ -29,10 +29,10 @@ function emptyForm(): FormState {
 
 function calcPL(f: FormState) {
   const totalRev = f.lunchRevenue + f.cateringRevenue + f.otherRevenue;
-  const totalCOGS = f.lunchFoodCost + f.cateringFoodCost + (f.marketingFoodCost || 0) + f.waste;
+  const totalCOGS = f.lunchFoodCost + f.cateringFoodCost + f.waste;
   const grossMargin = totalRev - totalCOGS;
   const packPay = totalRev * PACK_RATE;
-  const cm1 = grossMargin - f.totalDelivery - f.logisticsCost - (f.marketingLogisticsCost || 0) - packPay;
+  const cm1 = grossMargin - f.totalDelivery - f.logisticsCost - packPay;
   const cm2 = cm1 - f.kitchenStaffCost - f.utilitiesRent;
   return { totalRev, totalCOGS, grossMargin, packPay, cm1, cm2 };
 }
@@ -68,7 +68,7 @@ export function WeeklyEntry() {
   useEffect(() => {
     const saved = weekData?.[monday];
     if (saved) {
-      setForm({ lunchRevenue: saved.lunchRevenue, cateringRevenue: saved.cateringRevenue, otherRevenue: saved.otherRevenue, lunchFoodCost: saved.lunchFoodCost, cateringFoodCost: saved.cateringFoodCost, marketingFoodCost: saved.marketingFoodCost || 0, waste: saved.waste, totalDelivery: saved.totalDelivery, logisticsCost: saved.logisticsCost, marketingLogisticsCost: saved.marketingLogisticsCost || 0, kitchenStaffCost: saved.kitchenStaffCost, utilitiesRent: saved.utilitiesRent, marketingCost: saved.marketingCost, lunchMeals: saved.lunchMeals });
+      setForm({ lunchRevenue: saved.lunchRevenue, cateringRevenue: saved.cateringRevenue, otherRevenue: saved.otherRevenue, lunchFoodCost: saved.lunchFoodCost, cateringFoodCost: saved.cateringFoodCost, waste: saved.waste, totalDelivery: saved.totalDelivery, logisticsCost: saved.logisticsCost, kitchenStaffCost: saved.kitchenStaffCost, utilitiesRent: saved.utilitiesRent, marketingCost: saved.marketingCost, lunchMeals: saved.lunchMeals });
     } else {
       setForm(emptyForm());
     }

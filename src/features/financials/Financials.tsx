@@ -55,22 +55,20 @@ function sumDays(
 ) {
   // lunchDelivery = fuel + logistics invoices (from DayEntry + Expenses)
   // cateringDelivery = from CateringEvents (always separate, never stored in DayEntry)
-  const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, marketingFoodCost: 0, waste: 0, lunchDelivery: 0, cateringDelivery: 0, logisticsCost: 0, marketingLogisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0, cateringEventCount: 0 };
+  const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, waste: 0, lunchDelivery: 0, cateringDelivery: 0, logisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0, cateringEventCount: 0 };
   // Sum DayEntry fields — totalDelivery in DayEntry maps to lunchDelivery here
   days.forEach((d) => {
-    s.lunchRevenue          += v((d as unknown as Record<string,number>).lunchRevenue);
-    s.cateringRevenue       += v((d as unknown as Record<string,number>).cateringRevenue);
-    s.otherRevenue          += v((d as unknown as Record<string,number>).otherRevenue);
-    s.lunchFoodCost         += v((d as unknown as Record<string,number>).lunchFoodCost);
-    s.cateringFoodCost      += v((d as unknown as Record<string,number>).cateringFoodCost);
-    s.marketingFoodCost     += v((d as unknown as Record<string,number>).marketingFoodCost);
-    s.waste                 += v((d as unknown as Record<string,number>).waste);
-    s.lunchDelivery         += v((d as unknown as Record<string,number>).totalDelivery); // DayEntry.totalDelivery = lunch only
-    s.logisticsCost         += v((d as unknown as Record<string,number>).logisticsCost);
-    s.marketingLogisticsCost+= v((d as unknown as Record<string,number>).marketingLogisticsCost);
+    s.lunchRevenue    += v((d as unknown as Record<string,number>).lunchRevenue);
+    s.cateringRevenue += v((d as unknown as Record<string,number>).cateringRevenue);
+    s.otherRevenue    += v((d as unknown as Record<string,number>).otherRevenue);
+    s.lunchFoodCost   += v((d as unknown as Record<string,number>).lunchFoodCost);
+    s.cateringFoodCost+= v((d as unknown as Record<string,number>).cateringFoodCost);
+    s.waste           += v((d as unknown as Record<string,number>).waste);
+    s.lunchDelivery   += v((d as unknown as Record<string,number>).totalDelivery); // DayEntry.totalDelivery = lunch only
+    s.logisticsCost   += v((d as unknown as Record<string,number>).logisticsCost);
     // kitchenStaffCost + utilitiesRent: always computed from employee/utility tables below — never from DayEntry
-    s.marketingCost         += v((d as unknown as Record<string,number>).marketingCost);
-    s.lunchMeals            += v((d as unknown as Record<string,number>).lunchMeals);
+    s.marketingCost   += v((d as unknown as Record<string,number>).marketingCost);
+    s.lunchMeals      += v((d as unknown as Record<string,number>).lunchMeals);
   });
 
   // Catering figures — always from CateringEvents (never stored in DayEntry)
@@ -138,10 +136,10 @@ function workingDaysInMonth(monthStr: string): number {
 
 function pl(s: ReturnType<typeof sumDays>) {
   const totalRev  = s.lunchRevenue + s.cateringRevenue + s.otherRevenue;
-  const totalCOGS = s.lunchFoodCost + s.cateringFoodCost + s.marketingFoodCost + s.waste;
+  const totalCOGS = s.lunchFoodCost + s.cateringFoodCost + s.waste;
   const gm        = totalRev - totalCOGS;
   const packPay   = totalRev * PACK_RATE;
-  const delivTot  = s.lunchDelivery + s.cateringDelivery + s.logisticsCost + s.marketingLogisticsCost;
+  const delivTot  = s.lunchDelivery + s.cateringDelivery + s.logisticsCost;
   const cm1       = gm - delivTot - packPay;
   const cm2       = cm1 - s.kitchenStaffCost - s.utilitiesRent;
   return {
@@ -511,8 +509,6 @@ export function Financials() {
     rows.push([lblR("Daily Lunch food cost", C_COGS_ROW), ...colPLs2.map((p) => inpR(p.lunchFoodCost, C_COGS_ROW)), tot(total2.lunchFoodCost, sumFml(R_LFC), C_COGS.t), blkR(total2.lunchFoodCost / N || null, avgFml(R_LFC), C_COGS_ROW)]);
     const R_CFC = ER();
     rows.push([lblR("Catering food cost", C_COGS_ROW), ...colPLs2.map((p) => catR(p.cateringFoodCost, C_COGS_ROW)), tot(total2.cateringFoodCost, sumFml(R_CFC), C_COGS.t), blkR(total2.cateringFoodCost / N || null, avgFml(R_CFC), C_COGS_ROW)]);
-    const R_MFC = ER();
-    rows.push([lblR("Marketing food cost", C_COGS_ROW), ...colPLs2.map((p) => inpR(p.marketingFoodCost || null, C_COGS_ROW)), tot(total2.marketingFoodCost, sumFml(R_MFC), C_COGS.t), blkR(total2.marketingFoodCost / N || null, avgFml(R_MFC), C_COGS_ROW)]);
     const R_WA = ER();
     rows.push([lblR("Waste", C_COGS_ROW), ...colPLs2.map((p) => inpR(p.waste, C_COGS_ROW)), tot(total2.waste, sumFml(R_WA), C_COGS.t), blkR(total2.waste / N || null, avgFml(R_WA), C_COGS_ROW)]);
     const R_TC = ER();
@@ -520,7 +516,7 @@ export function Financials() {
       lblTot("Total COGS", C_COGS.t),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
-        return tot(colPLs2[i].totalCOGS, `=${C(col)}${R_LFC}+${C(col)}${R_CFC}+${C(col)}${R_MFC}+${C(col)}${R_WA}`, C_COGS.t);
+        return tot(colPLs2[i].totalCOGS, `=${C(col)}${R_LFC}+${C(col)}${R_CFC}+${C(col)}${R_WA}`, C_COGS.t);
       }),
       tot(total2.totalCOGS, sumFml(R_TC), C_COGS.t),
       tot(total2.totalCOGS / N || null, avgFml(R_TC), C_COGS.t),
@@ -558,14 +554,12 @@ export function Financials() {
     rows.push([lblR("Delivery cost – Catering", C_DELV_ROW), ...colPLs2.map((p) => catR(p.cateringDelivery, C_DELV_ROW)), tot(total2.cateringDelivery, sumFml(R_CD), C_DELV.t), blkR(total2.cateringDelivery / N || null, avgFml(R_CD), C_DELV_ROW)]);
     const R_OL = ER();
     rows.push([lblR("Other Logistics", C_DELV_ROW), ...colPLs2.map((p) => blkR(p.logisticsCost, undefined, C_DELV_ROW)), tot(total2.logisticsCost, sumFml(R_OL), C_DELV.t), blkR(total2.logisticsCost / N || null, avgFml(R_OL), C_DELV_ROW)]);
-    const R_ML2 = ER();
-    rows.push([lblR("Marketing logistics cost", C_DELV_ROW), ...colPLs2.map((p) => inpR(p.marketingLogisticsCost || null, C_DELV_ROW)), tot(total2.marketingLogisticsCost, sumFml(R_ML2), C_DELV.t), blkR(total2.marketingLogisticsCost / N || null, avgFml(R_ML2), C_DELV_ROW)]);
     const R_TD = ER();
     rows.push([
       lblTot("Total Delivery", C_DELV.t),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
-        return tot(colPLs2[i].delivTot, `=${C(col)}${R_LD}+${C(col)}${R_CD}+${C(col)}${R_OL}+${C(col)}${R_ML2}`, C_DELV.t);
+        return tot(colPLs2[i].delivTot, `=${C(col)}${R_LD}+${C(col)}${R_CD}+${C(col)}${R_OL}`, C_DELV.t);
       }),
       tot(total2.delivTot, sumFml(R_TD), C_DELV.t),
       tot(total2.delivTot / N || null, avgFml(R_TD), C_DELV.t),

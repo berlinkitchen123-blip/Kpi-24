@@ -131,12 +131,10 @@ export interface DayEntry {
   // ---- COST OF GOODS ----
   lunchFoodCost: number;
   cateringFoodCost: number;
-  marketingFoodCost: number;  // food cost for marketing events
   waste: number;
   // ---- OPERATIONAL ----
   totalDelivery: number;      // lunch + catering delivery combined
   logisticsCost: number;      // other logistics (tolls, repairs, etc.)
-  marketingLogisticsCost: number; // delivery/logistics for marketing
   kitchenStaffCost: number;
   utilitiesRent: number;
   marketingCost: number;
