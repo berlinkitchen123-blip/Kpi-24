@@ -3,7 +3,7 @@
  * View: Weekly (7 days) | Monthly (weeks in a month) | Yearly (months in a year)
  */
 import { useMemo, useState } from "react";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { Download } from "lucide-react";
 import { Card } from "@/components/ui";
 import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees, useAllExpenses } from "@/hooks/useLive";
@@ -296,86 +296,99 @@ export function Financials() {
     return pl(sumDays(allDays, allCats, rangeExps, utilityItems ?? [], employees ?? [], rangeFrom, rangeTo));
   }, [dayData, cateringEvents, allExpenses, utilityItems, employees, rangeFrom, rangeTo]);
 
-  // ── Excel Export — same format as Numbers_Remscheid.xlsx ──────────────────
-  const exportExcel = () => {
-    // Exact colors from Numbers_Remscheid.xlsx
-    const SEC_BG  = "14532D"; // dark green section header fill
-    const SEC_FG  = "FFFFFF"; // white text on section header
-    const INP_BG  = "FFF7CC"; // yellow fill — user input rows
-    const INP_FG  = "0000FF"; // blue text — user input rows
-    const CAT_FG  = "008000"; // green text — catering-auto rows
-    const TOT_BG  = "D9F99D"; // lime fill — total / computed bold rows
-    const TOT_FG  = "000000"; // black bold — total rows
-    const PCT_FG  = "6B7280"; // gray — percentage / sub rows
-    const BLK_FG  = "000000"; // black — regular formula rows
+  // ── Excel Export — ExcelJS (community edition writes real cell styles) ──────
+  const exportExcel = async () => {
+    // Colors — ARGB format: FF + RRGGBB
+    const SEC_BG = "FF14532D";
+    const SEC_FG = "FFFFFFFF";
+    const INP_BG = "FFFFF7CC";
+    const INP_FG = "FF0000FF";
+    const CAT_FG = "FF008000";
+    const TOT_BG = "FFD9F99D";
+    const TOT_FG = "FF000000";
+    const PCT_FG = "FF6B7280";
+    const BLK_FG = "FF000000";
 
-    const wb = XLSX.utils.book_new();
-    const N = colPLs.length; // number of period columns
-    // Columns: A=label, B..B+N-1=data, B+N=Total, B+N+1=Avg/wk
-    const dataFirstCol = 1;          // 0-based index of first data col
+    const wb = new ExcelJS.Workbook();
+    const N = colPLs.length;
+    const dataFirstCol = 1;          // 0-based: col 0=label, 1..N=data, N+1=Total, N+2=Avg
     const totalColIdx  = dataFirstCol + N;
-    void totalColIdx; // used in formula strings
 
-    // Convert 0-based col index to Excel letter
-    const C = (idx: number) => XLSX.utils.encode_col(idx);
-    // Build Sum formula across all data cols for a given 1-based Excel row
-    const sumFml = (excelRow: number) =>
-      `=SUM(${C(dataFirstCol)}${excelRow}:${C(totalColIdx - 1)}${excelRow})`;
-    // Avg formula = Total / N
-    const avgFml = (excelRow: number) =>
-      N > 0 ? `=${C(totalColIdx)}${excelRow}/${N}` : `=${C(totalColIdx)}${excelRow}`;
-    // Pct formula: cellA / cellB (same col, different rows)
-    const pctFml = (col: number, numRow: number, denRow: number) =>
-      `=IF(${C(col)}${denRow}<>0,${C(col)}${numRow}/${C(col)}${denRow},0)`;
+    // 0-based index → Excel column letter (A, B, …, Z, AA, …)
+    const C = (i: number) =>
+      i < 26 ? String.fromCharCode(65 + i)
+             : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + i % 26);
 
-    type CS = { font?: object; fill?: object; alignment?: object };
-    const baseFont = { name: "Arial", sz: 10 };
+    const sumFml = (r: number) => `SUM(${C(dataFirstCol)}${r}:${C(totalColIdx - 1)}${r})`;
+    const avgFml = (r: number) => N > 0 ? `${C(totalColIdx)}${r}/${N}` : `${C(totalColIdx)}${r}`;
 
-    const mk = (v: string | number | null, s: CS, f?: string, numFmt?: string): XLSX.CellObject => ({
-      v: v ?? "",
-      t: typeof v === "number" ? "n" : "s",
-      ...(f ? { f, v: v ?? 0, t: "n" } : {}),
-      ...(numFmt ? { z: numFmt } : {}),
-      s: {
-        ...s,
-        numFmt,
-        border: {
-          bottom: { style: "thin", color: { rgb: "E2E8F0" } },
-          right: { style: "hair", color: { rgb: "D1D5DB" } },
-        },
-      },
-    });
+    const EUR = '#,##0.00 "€"';
+    const INT = "#,##0";
 
-    const eur  = '#,##0.00 "€"';
-    // pctF not used — pct cells are pre-formatted as strings
-    const intF = "#,##0";
+    // ── Cell descriptor ────────────────────────────────────────────────────
+    type CD = {
+      text?: string | number | null;
+      formula?: string;        // WITHOUT leading =
+      result?: number | null;
+      pctStr?: string;         // pre-formatted "72.2%"
+      numFmt?: string;
+      font: { bold?: boolean; argb: string };
+      fill?: { argb: string };
+      align: "left" | "right" | "center";
+    };
 
-    // --- Cell factories ---
-    const lbl    = (t: string, bold = false) => mk(t, { font: { ...baseFont, bold }, alignment: { horizontal: "left", vertical: "center" } });
-    // Total-row label: same lime fill as the data cells, bold black — matches Numbers_Remscheid.xlsx
-    const lblTot = (t: string) => mk(t, { font: { ...baseFont, bold: true, color: { rgb: TOT_FG } }, fill: { fgColor: { rgb: TOT_BG }, patternType: "solid" }, alignment: { horizontal: "left", vertical: "center" } });
-    const hdr  = (t: string | number) => mk(t, { font: { ...baseFont, bold: true, color: { rgb: INP_FG } }, fill: { fgColor: { rgb: INP_BG }, patternType: "solid" }, alignment: { horizontal: "center", vertical: "center" } }, undefined, typeof t === "number" ? "DD/MM/YYYY" : undefined);
-    const sec  = (t: string) => mk(t, { font: { ...baseFont, bold: true, color: { rgb: SEC_FG } }, fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" }, alignment: { horizontal: "left", vertical: "center" } });
-    const inp  = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: INP_FG } }, fill: { fgColor: { rgb: INP_BG }, patternType: "solid" }, alignment: { horizontal: "right" } }, undefined, eur);
-    const cat  = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: CAT_FG } }, alignment: { horizontal: "right" } }, undefined, eur);
-    const tot  = (v: number | null, f?: string) => mk(v, { font: { ...baseFont, bold: true, color: { rgb: TOT_FG } }, fill: { fgColor: { rgb: TOT_BG }, patternType: "solid" }, alignment: { horizontal: "right" } }, f, eur);
-    // pct: store as pre-formatted string "72.2%" — works in all Excel versions without numFmt support
-    const pctV = (v: number | null, _f?: string): XLSX.CellObject => ({
-      v: v != null ? `${(v * 100).toFixed(1)}%` : "",
-      t: "s",
-      s: { font: { ...baseFont, color: { rgb: PCT_FG } }, alignment: { horizontal: "right" } },
-    });
-    const blk  = (v: number | null, f?: string) => mk(v, { font: { ...baseFont, color: { rgb: BLK_FG } }, alignment: { horizontal: "right" } }, f, eur);
-    const catI = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: CAT_FG } }, alignment: { horizontal: "right" } }, undefined, intF);
-    const emp  = () => mk("", {});
+    // Apply a CD to an ExcelJS cell
+    const applyCD = (cell: ExcelJS.Cell, d: CD) => {
+      if (d.pctStr !== undefined) {
+        cell.value = d.pctStr;
+      } else if (d.formula) {
+        cell.value = { formula: d.formula, result: d.result ?? 0 };
+        if (d.numFmt) cell.numFmt = d.numFmt;
+      } else {
+        cell.value = d.text ?? null;
+        if (d.numFmt && d.text != null) cell.numFmt = d.numFmt;
+      }
+      cell.font   = { name: "Arial", size: 10, bold: d.font.bold, color: { argb: d.font.argb } };
+      if (d.fill) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: d.fill.argb } };
+      cell.alignment = { horizontal: d.align, vertical: "middle" };
+      cell.border = {
+        bottom: { style: "thin",  color: { argb: "FFE2E8F0" } },
+        right:  { style: "hair",  color: { argb: "FFD1D5DB" } },
+      };
+    };
 
-    // --- Row builder helpers ---
-    // For each period column, plus Total (SUM formula) and Avg (/N formula)
-    // "type" controls cell factory for data cols; Total and Avg always use tot/pctV/blk
+    // ── Cell factories ────────────────────────────────────────────────────
+    const lbl    = (t: string, bold = false): CD => ({ text: t, font: { argb: BLK_FG, bold }, align: "left" });
+    const lblTot = (t: string): CD => ({ text: t, font: { argb: TOT_FG, bold: true }, fill: { argb: TOT_BG }, align: "left" });
+    const hdr    = (t: string | number): CD => ({ text: t, font: { argb: INP_FG, bold: true }, fill: { argb: INP_BG }, align: "center" });
+    const sec    = (t: string): CD => ({ text: t, font: { argb: SEC_FG, bold: true }, fill: { argb: SEC_BG }, align: "left" });
+    const inp    = (v: number | null): CD => ({ text: v, font: { argb: INP_FG }, fill: { argb: INP_BG }, align: "right", numFmt: EUR });
+    const cat    = (v: number | null): CD => ({ text: v, font: { argb: CAT_FG }, align: "right", numFmt: EUR });
+    const totV   = (v: number | null, f?: string): CD => f
+      ? ({ formula: f.replace(/^=/, ""), result: v, font: { argb: TOT_FG, bold: true }, fill: { argb: TOT_BG }, align: "right", numFmt: EUR })
+      : ({ text: v, font: { argb: TOT_FG, bold: true }, fill: { argb: TOT_BG }, align: "right", numFmt: EUR });
+    const pctV   = (v: number | null): CD => ({ pctStr: v != null ? `${(v * 100).toFixed(1)}%` : "", font: { argb: PCT_FG }, align: "right" });
+    const blk    = (v: number | null, f?: string): CD => f
+      ? ({ formula: f.replace(/^=/, ""), result: v, font: { argb: BLK_FG }, align: "right", numFmt: EUR })
+      : ({ text: v, font: { argb: BLK_FG }, align: "right", numFmt: EUR });
+    const catI   = (v: number | null): CD => ({ text: v, font: { argb: CAT_FG }, align: "right", numFmt: INT });
+    const emp    = (): CD => ({ text: null, font: { argb: BLK_FG }, align: "left" });
 
-    const rows: XLSX.CellObject[][] = [];
-    // Track current Excel row number (1-based = rows.length + 1 after push)
-    const ER = () => rows.length + 1; // Excel row number for the NEXT row to be pushed
+    // Convenience alias (old name in the weekly sheet builders)
+    const tot = totV;
+
+    // ── Write rows helper ─────────────────────────────────────────────────
+    const writeRows = (ws: ExcelJS.Worksheet, rows: CD[][], colWidths: number[]) => {
+      rows.forEach((row, ri) => {
+        const r = ri + 1;
+        ws.getRow(r).height = ri === 0 ? 22 : ri === 1 ? 20 : 18;
+        row.forEach((d, ci) => applyCD(ws.getCell(r, ci + 1), d));
+      });
+      ws.columns = colWidths.map((w) => ({ width: w }));
+    };
+
+    const rows: CD[][] = [];
+    const ER = () => rows.length + 1;
 
     // ─── Row 1: Title ───
     rows.push([
@@ -385,10 +398,10 @@ export function Financials() {
     ]);
 
     // ─── Row 2: Period (Month/Week label) ───
+    const periodViewLabel = `${period.charAt(0).toUpperCase() + period.slice(1)} view — ${period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear)}`;
     rows.push([
-      mk(`${period.charAt(0).toUpperCase() + period.slice(1)} view — ${period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear)}`,
-        { font: { ...baseFont, bold: true, color: { rgb: SEC_FG } }, fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" }, alignment: { horizontal: "left" } }),
-      ...Array(N + 2).fill(null).map(() => mk("", { fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" } })),
+      { text: periodViewLabel, font: { argb: SEC_FG, bold: true }, fill: { argb: SEC_BG }, align: "left" } as CD,
+      ...Array(N + 2).fill(null).map(() => ({ text: null, font: { argb: SEC_FG }, fill: { argb: SEC_BG }, align: "left" } as CD)),
     ]);
 
     // ─── Row 3: empty ───
@@ -438,9 +451,9 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   Food cost % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].fcPct, pctFml(dataFirstCol + i, R_TC, R_TR))),
-      pctV(total.fcPct, pctFml(totalColIdx, R_TC, R_TR)),
-      pctV(total.fcPct, pctFml(totalColIdx, R_TC, R_TR)),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].fcPct)),
+      pctV(total.fcPct),
+      pctV(total.fcPct),
     ]);
     rows.push(Array(N + 3).fill(null).map(() => emp()));
     const R_GM = ER();
@@ -455,9 +468,9 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].gmPct, pctFml(dataFirstCol + i, R_GM, R_TR))),
-      pctV(total.gmPct, pctFml(totalColIdx, R_GM, R_TR)),
-      pctV(total.gmPct, pctFml(totalColIdx, R_GM, R_TR)),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].gmPct)),
+      pctV(total.gmPct),
+      pctV(total.gmPct),
     ]);
     rows.push(Array(N + 3).fill(null).map(() => emp()));
 
@@ -481,9 +494,9 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].delivPct, pctFml(dataFirstCol + i, R_TD, R_TR))),
-      pctV(total.delivPct, pctFml(totalColIdx, R_TD, R_TR)),
-      pctV(total.delivPct, pctFml(totalColIdx, R_TD, R_TR)),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].delivPct)),
+      pctV(total.delivPct),
+      pctV(total.delivPct),
     ]);
     const R_PP = ER();
     rows.push([
@@ -508,9 +521,9 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].cm1Pct, pctFml(dataFirstCol + i, R_CM1, R_TR))),
-      pctV(total.cm1Pct, pctFml(totalColIdx, R_CM1, R_TR)),
-      pctV(total.cm1Pct, pctFml(totalColIdx, R_CM1, R_TR)),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].cm1Pct)),
+      pctV(total.cm1Pct),
+      pctV(total.cm1Pct),
     ]);
     rows.push(Array(N + 3).fill(null).map(() => emp()));
 
@@ -520,9 +533,9 @@ export function Financials() {
     rows.push([lbl("Kitchen cost (staff)"), ...colPLs.map((p) => blk(p.kitchenStaffCost)), tot(total.kitchenStaffCost, sumFml(R_KS)), blk(total.kitchenStaffCost / N || null, avgFml(R_KS))]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].staffPct, pctFml(dataFirstCol + i, R_KS, R_TR))),
-      pctV(total.staffPct, pctFml(totalColIdx, R_KS, R_TR)),
-      pctV(total.staffPct, pctFml(totalColIdx, R_KS, R_TR)),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].staffPct)),
+      pctV(total.staffPct),
+      pctV(total.staffPct),
     ]);
     const R_UR = ER();
     rows.push([lbl("Utilities & rent / leasing"), ...colPLs.map((p) => blk(p.utilitiesRent)), tot(total.utilitiesRent, sumFml(R_UR)), blk(total.utilitiesRent / N || null, avgFml(R_UR))]);
@@ -539,9 +552,9 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].cm2Pct, pctFml(dataFirstCol + i, R_CM2, R_TR))),
-      pctV(total.cm2Pct, pctFml(totalColIdx, R_CM2, R_TR)),
-      pctV(total.cm2Pct, pctFml(totalColIdx, R_CM2, R_TR)),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs[i].cm2Pct)),
+      pctV(total.cm2Pct),
+      pctV(total.cm2Pct),
     ]);
     rows.push(Array(N + 3).fill(null).map(() => emp()));
 
@@ -563,24 +576,9 @@ export function Financials() {
     const R_MC = ER();
     rows.push([lbl("Marketing Cost"), ...colPLs.map((p) => blk(p.marketingCost || null)), tot(total.marketingCost || null, sumFml(R_MC)), blk(total.marketingCost / N || null, avgFml(R_MC))]);
 
-    // ─── Build sheet ───
-    // Write cells directly — aoa_to_sheet strips custom z/s properties
-    const ws: XLSX.WorkSheet = {};
-    rows.forEach((row, ri) => {
-      row.forEach((cell, ci) => {
-        ws[XLSX.utils.encode_cell({ r: ri, c: ci })] = cell;
-      });
-    });
-    ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: (rows[0]?.length ?? 1) - 1 } });
-    ws["!cols"] = [
-      { wch: 36 },
-      ...Array(N).fill({ wch: 14 }),
-      { wch: 14 },
-      { wch: 12 },
-    ];
-    ws["!rows"] = [{ hpt: 22 }, { hpt: 20 }, ...Array(rows.length - 2).fill({ hpt: 18 })];
-
-    XLSX.utils.book_append_sheet(wb, ws, "Financials RS");
+    // ─── Write Financials RS sheet ───
+    const ws1 = wb.addWorksheet("Financials RS");
+    writeRows(ws1, rows, [36, ...Array(N).fill(14), 14, 12]);
 
     // ── Weekly Summary sheet — always added, Mon–Sat single column ──────────
     {
@@ -592,30 +590,29 @@ export function Financials() {
       const wExps  = (allExpenses ?? []).filter((e) => e.date >= selectedWeek && e.date <= weekSat);
       const w = pl(sumDays(wDays, wCats, wExps, utilityItems ?? [], employees ?? [], selectedWeek, weekSat));
 
-      const wRows: XLSX.CellObject[][] = [];
-      const WER = () => wRows.length + 1;   // 1-based Excel row for NEXT push
-      const D = "B";                         // data column letter
+      const wRows: CD[][] = [];
+      const WER = () => wRows.length + 1;
+      const D = "B";
 
-      // Helpers reusing same style factories (mk/sec/lbl/inp/cat/tot/pctV/blk/catI/emp from outer scope)
-      const wSec  = (t: string) => [sec(t),  mk("", { font: { ...baseFont, bold: true, color: { rgb: SEC_FG } }, fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" } })];
+      const wSec  = (t: string) => [sec(t), { ...sec(""), text: null } as CD];
       const wInp  = (label: string, v: number | null) => [lbl(label), inp(v)];
       const wCat  = (label: string, v: number | null) => [lbl(label), cat(v)];
       const wBlk  = (label: string, v: number | null, f?: string) => [lbl(label), blk(v, f)];
       const wTot  = (label: string, v: number | null, f?: string) => [lblTot(label), tot(v, f)];
-      const wPct  = (label: string, v: number | null, f?: string) => [lbl(label), pctV(v, f)];
-      const wCatI = (label: string, v: number | null) => [lbl(label), mk(v, { font: { ...baseFont, color: { rgb: CAT_FG } }, alignment: { horizontal: "right" } }, undefined, intF)];
+      const wPct  = (label: string, v: number | null) => [lbl(label), pctV(v)];
+      const wCatI = (label: string, v: number | null) => [lbl(label), catI(v)];
       const wEmp  = () => [emp(), emp()];
-      const f = (r: number) => `${D}${r}`;  // e.g. "B5"
+      const f = (r: number) => `${D}${r}`;
 
       // ── Title rows ──
       const weekLabel = `${selectedWeek}  →  ${weekSat}  (Mon – Sat)`;
       wRows.push([
-        mk("BELLA & BONA  ·  Remscheid  —  Weekly P&L", { font: { ...baseFont, bold: true, color: { rgb: SEC_FG } }, fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" }, alignment: { horizontal: "left" } }),
-        mk("", { fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" } }),
+        { text: "BELLA & BONA  ·  Remscheid  —  Weekly P&L", font: { argb: SEC_FG, bold: true }, fill: { argb: SEC_BG }, align: "left" } as CD,
+        { text: null, font: { argb: SEC_FG }, fill: { argb: SEC_BG }, align: "left" } as CD,
       ]);
       wRows.push([
-        mk(weekLabel, { font: { ...baseFont, bold: true }, alignment: { horizontal: "left" } }),
-        mk("Week total", { font: { ...baseFont, bold: true, color: { rgb: INP_FG } }, fill: { fgColor: { rgb: INP_BG }, patternType: "solid" }, alignment: { horizontal: "center" } }),
+        { text: weekLabel, font: { argb: BLK_FG, bold: true }, align: "left" } as CD,
+        { text: "Week total", font: { argb: INP_FG, bold: true }, fill: { argb: INP_BG }, align: "center" } as CD,
       ]);
       wRows.push(wEmp());
 
@@ -633,10 +630,10 @@ export function Financials() {
       const W_CFC = WER(); wRows.push(wCat("Catering food cost", w.cateringFoodCost));
       const W_WA  = WER(); wRows.push(wInp("Waste", w.waste));
       const W_TC  = WER(); wRows.push(wTot("Total COGS", w.totalCOGS, `=${f(W_LFC)}+${f(W_CFC)}+${f(W_WA)}`));
-      wRows.push(wPct("   Food cost % of revenue", w.fcPct, `=IF(${f(W_TR)}<>0,${f(W_TC)}/${f(W_TR)},0)`));
+      wRows.push(wPct("   Food cost % of revenue", w.fcPct));
       wRows.push(wEmp());
       const W_GM  = WER(); wRows.push(wTot("Gross Margin", w.gm, `=${f(W_TR)}-${f(W_TC)}`));
-      wRows.push(wPct("   % of revenue", w.gmPct, `=IF(${f(W_TR)}<>0,${f(W_GM)}/${f(W_TR)},0)`));
+      wRows.push(wPct("   % of revenue", w.gmPct));
       wRows.push(wEmp());
 
       // ── DELIVERY & LOGISTICS ──
@@ -645,21 +642,21 @@ export function Financials() {
       const W_CD  = WER(); wRows.push(wCat("Delivery cost – Catering", w.cateringDelivery));
       const W_OL  = WER(); wRows.push(wBlk("Other Logistics", w.logisticsCost));
       const W_TD  = WER(); wRows.push(wTot("Total Delivery", w.delivTot, `=${f(W_LD)}+${f(W_CD)}+${f(W_OL)}`));
-      wRows.push(wPct("   % of revenue", w.delivPct, `=IF(${f(W_TR)}<>0,${f(W_TD)}/${f(W_TR)},0)`));
+      wRows.push(wPct("   % of revenue", w.delivPct));
       const W_PP  = WER(); wRows.push(wBlk("Payment & Packaging (3%)", w.packPay, `=${f(W_TR)}*0.03`));
       wRows.push(wEmp());
       const W_CM1 = WER(); wRows.push(wTot("CM1", w.cm1, `=${f(W_GM)}-${f(W_TD)}-${f(W_PP)}`));
-      wRows.push(wPct("   % of revenue", w.cm1Pct, `=IF(${f(W_TR)}<>0,${f(W_CM1)}/${f(W_TR)},0)`));
+      wRows.push(wPct("   % of revenue", w.cm1Pct));
       wRows.push(wEmp());
 
       // ── FIXED COSTS ──
       wRows.push(wSec("FIXED COSTS"));
       const W_KS  = WER(); wRows.push(wBlk("Kitchen cost (staff)", w.kitchenStaffCost));
-      wRows.push(wPct("   % of revenue", w.staffPct, `=IF(${f(W_TR)}<>0,${f(W_KS)}/${f(W_TR)},0)`));
+      wRows.push(wPct("   % of revenue", w.staffPct));
       const W_UR  = WER(); wRows.push(wBlk("Utilities & rent / leasing", w.utilitiesRent));
       wRows.push(wEmp());
-      const W_CM2 = WER(); wRows.push(wTot("CM2 (Operating result)", w.cm2, `=${f(W_CM1)}-${f(W_KS)}-${f(W_UR)}`));
-      wRows.push(wPct("   % of revenue", w.cm2Pct, `=IF(${f(W_TR)}<>0,${f(W_CM2)}/${f(W_TR)},0)`));
+      const W_CM2 = WER(); void W_CM2; wRows.push(wTot("CM2 (Operating result)", w.cm2, `=${f(W_CM1)}-${f(W_KS)}-${f(W_UR)}`));
+      wRows.push(wPct("   % of revenue", w.cm2Pct));
       wRows.push(wEmp());
 
       // ── KPIs ──
@@ -669,17 +666,19 @@ export function Financials() {
       wRows.push(wCatI("Catering events", w.cateringEventCount || null));
       wRows.push(wBlk("Marketing Cost", w.marketingCost || null));
 
-      // ── Build Weekly sheet ──
-      const wsW: XLSX.WorkSheet = {};
-      wRows.forEach((row, ri) => row.forEach((cell, ci) => { wsW[XLSX.utils.encode_cell({ r: ri, c: ci })] = cell; }));
-      wsW["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: wRows.length - 1, c: 1 } });
-      wsW["!cols"] = [{ wch: 36 }, { wch: 18 }];
-      wsW["!rows"] = [{ hpt: 22 }, { hpt: 20 }, ...Array(wRows.length - 2).fill({ hpt: 18 })];
-      XLSX.utils.book_append_sheet(wb, wsW, "Weekly Summary");
+      // ── Write Weekly Summary sheet ──
+      const ws2 = wb.addWorksheet("Weekly Summary");
+      writeRows(ws2, wRows, [36, 18]);
     }
 
+    // ── Download ──
     const periodLabel = period === "monthly" ? selectedMonth : period === "weekly" ? selectedWeek : String(selectedYear);
-    XLSX.writeFile(wb, `financial_rs_${period}_${periodLabel}.xlsx`, { bookType: "xlsx", cellStyles: true });
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `financial_rs_${period}_${periodLabel}.xlsx`; a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -691,7 +690,7 @@ export function Financials() {
 
         {/* Excel download */}
         <button
-          onClick={exportExcel}
+          onClick={() => { exportExcel().catch(console.error); }}
           className="flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
         >
           <Download className="h-3.5 w-3.5" />
