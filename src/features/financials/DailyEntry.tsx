@@ -20,8 +20,8 @@ const p = (s: string | number) => parseFloat(String(s).replace(",", ".")) || 0;
 type Form = Omit<DayEntry, "id" | "updatedAt">;
 const empty = (): Form => ({
   lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0,
-  lunchFoodCost: 0, cateringFoodCost: 0, waste: 0,
-  totalDelivery: 0, logisticsCost: 0,
+  lunchFoodCost: 0, cateringFoodCost: 0, marketingFoodCost: 0, waste: 0,
+  totalDelivery: 0, logisticsCost: 0, marketingLogisticsCost: 0,
   kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0,
   lunchMeals: 0,
 });
@@ -31,13 +31,13 @@ function calc(f: Form, catRevenue: number, catFC: number, catDelivery: number) {
   const useCatRev = catRevenue > 0 ? catRevenue : f.cateringRevenue;
   const useCatFC = catFC > 0 ? catFC : f.cateringFoodCost;
   const totalRev = f.lunchRevenue + useCatRev + f.otherRevenue;
-  const totalCOGS = f.lunchFoodCost + useCatFC + f.waste;
+  const totalCOGS = f.lunchFoodCost + useCatFC + (f.marketingFoodCost || 0) + f.waste;
   // Food cost % base includes marketing cost (per business requirement)
   const gm = totalRev - totalCOGS;
   const packPay = totalRev * PACK_RATE;
   // Lunch delivery + catering delivery are always separate — combined only for CM1
   const useTotalDelivery = f.totalDelivery + catDelivery;
-  const cm1 = gm - useTotalDelivery - f.logisticsCost - packPay;
+  const cm1 = gm - useTotalDelivery - f.logisticsCost - (f.marketingLogisticsCost || 0) - packPay;
   const cm2 = cm1 - f.kitchenStaffCost - f.utilitiesRent;
   return { totalRev, totalCOGS, gm, packPay, cm1, cm2, useCatRev, useCatFC };
 }
@@ -191,7 +191,7 @@ export function DailyEntry() {
   useEffect(() => {
     const saved = dayData?.[date];
     if (saved) {
-      setForm({ lunchRevenue: saved.lunchRevenue, cateringRevenue: saved.cateringRevenue, otherRevenue: saved.otherRevenue, lunchFoodCost: saved.lunchFoodCost, cateringFoodCost: saved.cateringFoodCost, waste: saved.waste, totalDelivery: saved.totalDelivery, logisticsCost: saved.logisticsCost, kitchenStaffCost: saved.kitchenStaffCost, utilitiesRent: saved.utilitiesRent, marketingCost: saved.marketingCost, lunchMeals: saved.lunchMeals });
+      setForm({ lunchRevenue: saved.lunchRevenue, cateringRevenue: saved.cateringRevenue, otherRevenue: saved.otherRevenue, lunchFoodCost: saved.lunchFoodCost, cateringFoodCost: saved.cateringFoodCost, marketingFoodCost: saved.marketingFoodCost || 0, waste: saved.waste, totalDelivery: saved.totalDelivery, logisticsCost: saved.logisticsCost, marketingLogisticsCost: saved.marketingLogisticsCost || 0, kitchenStaffCost: saved.kitchenStaffCost, utilitiesRent: saved.utilitiesRent, marketingCost: saved.marketingCost, lunchMeals: saved.lunchMeals });
     } else {
       // No saved entry — pre-fill recurring fields from month/week
       const f = empty();
@@ -293,6 +293,7 @@ export function DailyEntry() {
               {catFC > 0 ? `${fmtEur(catFC)} (auto from Catering Log)` : "No catering events"}
             </div>
           </Field>
+          {F("marketingFoodCost", "Marketing food cost (€)")}
           {F("waste", "Waste (€)")}
         </div>
         <div className="bg-slate-100 rounded-lg px-3 py-2 text-sm space-y-1">
@@ -407,6 +408,7 @@ export function DailyEntry() {
             </div>
           </Field>
 
+          {F("marketingLogisticsCost", "Marketing logistics (€)")}
           {F("marketingCost", "Marketing (€)")}
         </div>
         <div className="bg-slate-100 rounded-lg px-3 py-2 text-sm space-y-1">
