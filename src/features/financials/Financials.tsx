@@ -306,16 +306,30 @@ export function Financials() {
 
   // ── Excel Export — ExcelJS (community edition writes real cell styles) ──────
   const exportExcel = async () => {
-    // Colors — ARGB format: FF + RRGGBB
-    const SEC_BG = "FF14532D";
-    const SEC_FG = "FFFFFFFF";
-    const INP_BG = "FFFFF7CC";
-    const INP_FG = "FF0000FF";
-    const CAT_FG = "FF008000";
-    const TOT_BG = "FFD9F99D";
-    const TOT_FG = "FF000000";
-    const PCT_FG = "FF6B7280";
-    const BLK_FG = "FF000000";
+    // ── Color palette — ARGB format: FF + RRGGBB ───────────────────────────
+    const SEC_FG = "FFFFFFFF";   // white text on all section headers
+    const INP_BG = "FFFFF7CC";   // yellow fill — user input rows
+    const INP_FG = "FF0000FF";   // blue text — user input rows
+    const CAT_FG = "FF008000";   // green text — catering-auto rows
+    const TOT_FG = "FF000000";   // black bold — total rows
+    const PCT_FG = "FF6B7280";   // gray — percentage rows
+    const BLK_FG = "FF000000";   // black — regular formula rows
+
+    // Section accent colors — each section gets its own header + total tint
+    const C_REV  = { h: "FF1A5276", t: "FFD6EAF8", tFg: "FF0D2D54" }; // Navy  — Revenue
+    const C_COGS = { h: "FF922B21", t: "FFFADBD8", tFg: "FF5B1A15" }; // Red   — COGS
+    const C_DELV = { h: "FF784212", t: "FFFDEBD0", tFg: "FF5D3209" }; // Amber — Delivery
+    const C_FIX  = { h: "FF4A235A", t: "FFE8DAEF", tFg: "FF2C1538" }; // Purple— Fixed Costs
+    const C_KPI  = { h: "FF1E8449", t: "FFD5F5E3", tFg: "FF145A32" }; // Green — KPIs
+
+    // Key computed metric highlights
+    const GM_BG  = "FFA8D8B9"; // Gross Margin — medium mint
+    const CM1_BG = "FF82C99F"; // CM1 — medium green
+    const CM2_BG = "FFAED6F1"; // CM2 — steel blue
+
+    // Legacy alias used in weekly sheet helper (re-mapped below)
+    const SEC_BG = C_REV.h;
+    const TOT_BG = C_REV.t;
 
     const wb = new ExcelJS.Workbook();
     // Recalculate all formulas when the file is opened in Excel
@@ -397,14 +411,14 @@ export function Financials() {
 
     // ── Cell factories ────────────────────────────────────────────────────
     const lbl    = (t: string, bold = false): CD => ({ text: t, font: { argb: BLK_FG, bold }, align: "left" });
-    const lblTot = (t: string): CD => ({ text: t, font: { argb: TOT_FG, bold: true }, fill: { argb: TOT_BG }, align: "left" });
+    const lblTot = (t: string, bg = TOT_BG, fg = TOT_FG): CD => ({ text: t, font: { argb: fg, bold: true }, fill: { argb: bg }, align: "left" });
     const hdr    = (t: string | number): CD => ({ text: t, font: { argb: INP_FG, bold: true }, fill: { argb: INP_BG }, align: "center" });
-    const sec    = (t: string): CD => ({ text: t, font: { argb: SEC_FG, bold: true }, fill: { argb: SEC_BG }, align: "left" });
+    const sec    = (t: string, bg = SEC_BG): CD => ({ text: t, font: { argb: SEC_FG, bold: true }, fill: { argb: bg }, align: "left" });
     const inp    = (v: number | null): CD => ({ text: v, font: { argb: INP_FG }, fill: { argb: INP_BG }, align: "right", numFmt: EUR });
     const cat    = (v: number | null): CD => ({ text: v, font: { argb: CAT_FG }, align: "right", numFmt: EUR });
-    const totV   = (v: number | null, f?: string): CD => f
-      ? ({ formula: f.replace(/^=/, ""), result: v, font: { argb: TOT_FG, bold: true }, fill: { argb: TOT_BG }, align: "right", numFmt: EUR })
-      : ({ text: v, font: { argb: TOT_FG, bold: true }, fill: { argb: TOT_BG }, align: "right", numFmt: EUR });
+    const totV   = (v: number | null, f?: string, bg = TOT_BG): CD => f
+      ? ({ formula: f.replace(/^=/, ""), result: v, font: { argb: TOT_FG, bold: true }, fill: { argb: bg }, align: "right", numFmt: EUR })
+      : ({ text: v, font: { argb: TOT_FG, bold: true }, fill: { argb: bg }, align: "right", numFmt: EUR });
     // pctV: use real Excel number format so formula bar shows the formula, not a string
     const pctV   = (v: number | null, f?: string): CD => f
       ? ({ formula: f, result: v, font: { argb: PCT_FG }, align: "right", numFmt: "0.0%" })
@@ -449,7 +463,7 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
 
     // ─── REVENUE ───
-    rows.push([sec("REVENUE"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    rows.push([sec("REVENUE", C_REV.h), ...Array(N + 2).fill(null).map(() => sec("", C_REV.h))]);
     // Row 5: Lunch revenue   (Excel row ER() = 5)
     const R_LR = ER();
     rows.push([lbl("Daily Lunch revenue (net)"), ...colPLs2.map((p) => inp(p.lunchRevenue)), tot(total2.lunchRevenue, sumFml(R_LR)), blk(total2.lunchRevenue / N || null, avgFml(R_LR))]);
@@ -462,18 +476,18 @@ export function Financials() {
     // Row 8: Total Revenue
     const R_TR = ER();
     rows.push([
-      lblTot("Total Revenue"),
+      lblTot("Total Revenue", C_REV.t),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
-        return tot(colPLs2[i].totalRev, `=${C(col)}${R_LR}+${C(col)}${R_CR}+${C(col)}${R_OR}`);
+        return tot(colPLs2[i].totalRev, `=${C(col)}${R_LR}+${C(col)}${R_CR}+${C(col)}${R_OR}`, C_REV.t);
       }),
-      tot(total2.totalRev, sumFml(R_TR)),
-      tot(total2.totalRev / N || null, avgFml(R_TR)),
+      tot(total2.totalRev, sumFml(R_TR), C_REV.t),
+      tot(total2.totalRev / N || null, avgFml(R_TR), C_REV.t),
     ]);
     rows.push(Array(N + 3).fill(null).map(() => emp()));
 
     // ─── COST OF GOODS ───
-    rows.push([sec("COST OF GOODS"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    rows.push([sec("COST OF GOODS", C_COGS.h), ...Array(N + 2).fill(null).map(() => sec("", C_COGS.h))]);
     const R_LFC = ER();
     rows.push([lbl("Daily Lunch food cost"), ...colPLs2.map((p) => inp(p.lunchFoodCost)), tot(total2.lunchFoodCost, sumFml(R_LFC)), blk(total2.lunchFoodCost / N || null, avgFml(R_LFC))]);
     const R_CFC = ER();
@@ -482,13 +496,13 @@ export function Financials() {
     rows.push([lbl("Waste"), ...colPLs2.map((p) => inp(p.waste)), tot(total2.waste, sumFml(R_WA)), blk(total2.waste / N || null, avgFml(R_WA))]);
     const R_TC = ER();
     rows.push([
-      lblTot("Total COGS"),
+      lblTot("Total COGS", C_COGS.t),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
-        return tot(colPLs2[i].totalCOGS, `=${C(col)}${R_LFC}+${C(col)}${R_CFC}+${C(col)}${R_WA}`);
+        return tot(colPLs2[i].totalCOGS, `=${C(col)}${R_LFC}+${C(col)}${R_CFC}+${C(col)}${R_WA}`, C_COGS.t);
       }),
-      tot(total2.totalCOGS, sumFml(R_TC)),
-      tot(total2.totalCOGS / N || null, avgFml(R_TC)),
+      tot(total2.totalCOGS, sumFml(R_TC), C_COGS.t),
+      tot(total2.totalCOGS / N || null, avgFml(R_TC), C_COGS.t),
     ]);
     rows.push([
       lbl("   Food cost % of revenue"),
@@ -499,13 +513,13 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
     const R_GM = ER();
     rows.push([
-      lblTot("Gross Margin"),
+      lblTot("Gross Margin", GM_BG),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
-        return tot(colPLs2[i].gm, `=${C(col)}${R_TR}-${C(col)}${R_TC}`);
+        return tot(colPLs2[i].gm, `=${C(col)}${R_TR}-${C(col)}${R_TC}`, GM_BG);
       }),
-      tot(total2.gm, `=${C(totalColIdx)}${R_TR}-${C(totalColIdx)}${R_TC}`),
-      tot(total2.gm / N || null, avgFml(R_GM)),
+      tot(total2.gm, `=${C(totalColIdx)}${R_TR}-${C(totalColIdx)}${R_TC}`, GM_BG),
+      tot(total2.gm / N || null, avgFml(R_GM), GM_BG),
     ]);
     rows.push([
       lbl("   % of revenue"),
@@ -516,7 +530,7 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
 
     // ─── DELIVERY & LOGISTICS ───
-    rows.push([sec("DELIVERY & LOGISTICS"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    rows.push([sec("DELIVERY & LOGISTICS", C_DELV.h), ...Array(N + 2).fill(null).map(() => sec("", C_DELV.h))]);
     const R_LD = ER();
     rows.push([lbl("Delivery cost – Daily Lunch"), ...colPLs2.map((p) => inp(p.lunchDelivery)), tot(total2.lunchDelivery, sumFml(R_LD)), blk(total2.lunchDelivery / N || null, avgFml(R_LD))]);
     const R_CD = ER();
@@ -525,13 +539,13 @@ export function Financials() {
     rows.push([lbl("Other Logistics"), ...colPLs2.map((p) => blk(p.logisticsCost)), tot(total2.logisticsCost, sumFml(R_OL)), blk(total2.logisticsCost / N || null, avgFml(R_OL))]);
     const R_TD = ER();
     rows.push([
-      lblTot("Total Delivery"),
+      lblTot("Total Delivery", C_DELV.t),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
-        return tot(colPLs2[i].delivTot, `=${C(col)}${R_LD}+${C(col)}${R_CD}+${C(col)}${R_OL}`);
+        return tot(colPLs2[i].delivTot, `=${C(col)}${R_LD}+${C(col)}${R_CD}+${C(col)}${R_OL}`, C_DELV.t);
       }),
-      tot(total2.delivTot, sumFml(R_TD)),
-      tot(total2.delivTot / N || null, avgFml(R_TD)),
+      tot(total2.delivTot, sumFml(R_TD), C_DELV.t),
+      tot(total2.delivTot / N || null, avgFml(R_TD), C_DELV.t),
     ]);
     rows.push([
       lbl("   % of revenue"),
@@ -552,13 +566,13 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
     const R_CM1 = ER();
     rows.push([
-      lblTot("CM1"),
+      lblTot("CM1", CM1_BG),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
-        return tot(colPLs2[i].cm1, `=${C(col)}${R_GM}-${C(col)}${R_TD}-${C(col)}${R_PP}`);
+        return tot(colPLs2[i].cm1, `=${C(col)}${R_GM}-${C(col)}${R_TD}-${C(col)}${R_PP}`, CM1_BG);
       }),
-      tot(total2.cm1, `=${C(totalColIdx)}${R_GM}-${C(totalColIdx)}${R_TD}-${C(totalColIdx)}${R_PP}`),
-      tot(total2.cm1 / N || null, avgFml(R_CM1)),
+      tot(total2.cm1, `=${C(totalColIdx)}${R_GM}-${C(totalColIdx)}${R_TD}-${C(totalColIdx)}${R_PP}`, CM1_BG),
+      tot(total2.cm1 / N || null, avgFml(R_CM1), CM1_BG),
     ]);
     rows.push([
       lbl("   % of revenue"),
@@ -569,7 +583,7 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
 
     // ─── FIXED COSTS ───
-    rows.push([sec("FIXED COSTS"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    rows.push([sec("FIXED COSTS", C_FIX.h), ...Array(N + 2).fill(null).map(() => sec("", C_FIX.h))]);
     const R_KS = ER();
     rows.push([lbl("Kitchen cost (staff)"), ...colPLs2.map((p) => blk(p.kitchenStaffCost)), tot(total2.kitchenStaffCost, sumFml(R_KS)), blk(total2.kitchenStaffCost / N || null, avgFml(R_KS))]);
     rows.push([
@@ -583,13 +597,13 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
     const R_CM2 = ER();
     rows.push([
-      lblTot("CM2"),
+      lblTot("CM2", CM2_BG),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
-        return tot(colPLs2[i].cm2, `=${C(col)}${R_CM1}-${C(col)}${R_KS}-${C(col)}${R_UR}`);
+        return tot(colPLs2[i].cm2, `=${C(col)}${R_CM1}-${C(col)}${R_KS}-${C(col)}${R_UR}`, CM2_BG);
       }),
-      tot(total2.cm2, `=${C(totalColIdx)}${R_CM1}-${C(totalColIdx)}${R_KS}-${C(totalColIdx)}${R_UR}`),
-      tot(total2.cm2 / N || null, avgFml(R_CM2)),
+      tot(total2.cm2, `=${C(totalColIdx)}${R_CM1}-${C(totalColIdx)}${R_KS}-${C(totalColIdx)}${R_UR}`, CM2_BG),
+      tot(total2.cm2 / N || null, avgFml(R_CM2), CM2_BG),
     ]);
     rows.push([
       lbl("   % of revenue"),
@@ -600,7 +614,7 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
 
     // ─── KPIs ───
-    rows.push([sec("KPIs"), ...Array(N + 2).fill(null).map(() => sec(""))]);
+    rows.push([sec("KPIs", C_KPI.h), ...Array(N + 2).fill(null).map(() => sec("", C_KPI.h))]);
     const R_ML = ER();
     rows.push([lbl("Lunch meals delivered"), ...colPLs2.map((p) => inp(p.lunchMeals ? p.lunchMeals : null)), tot(total2.lunchMeals || null, sumFml(R_ML)), blk(total2.lunchMeals / N || null, avgFml(R_ML))]);
     rows.push([
