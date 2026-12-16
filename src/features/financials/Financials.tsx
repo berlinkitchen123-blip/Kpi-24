@@ -359,6 +359,9 @@ export function Financials() {
 
     const sumFml = (r: number) => `SUM(${C(dataFirstCol)}${r}:${C(totalColIdx - 1)}${r})`;
     const avgFml = (r: number) => N > 0 ? `${C(totalColIdx)}${r}/${N}` : `${C(totalColIdx)}${r}`;
+    // Percentage formula: =IF(denRow<>0, numRow/denRow, 0) — no leading =
+    const pctFml = (col: number, numRow: number, denRow: number) =>
+      `IF(${C(col)}${denRow}<>0,${C(col)}${numRow}/${C(col)}${denRow},0)`;
 
     const EUR = '#,##0.00 "€"';
     const INT = "#,##0";
@@ -368,7 +371,6 @@ export function Financials() {
       text?: string | number | null;
       formula?: string;        // WITHOUT leading =
       result?: number | null;
-      pctStr?: string;         // pre-formatted "72.2%"
       numFmt?: string;
       font: { bold?: boolean; argb: string };
       fill?: { argb: string };
@@ -377,14 +379,12 @@ export function Financials() {
 
     // Apply a CD to an ExcelJS cell
     const applyCD = (cell: ExcelJS.Cell, d: CD) => {
-      if (d.pctStr !== undefined) {
-        cell.value = d.pctStr;
-      } else if (d.formula) {
+      if (d.formula) {
         cell.value = { formula: d.formula, result: d.result ?? 0 };
         if (d.numFmt) cell.numFmt = d.numFmt;
       } else {
         cell.value = d.text ?? null;
-        if (d.numFmt && d.text != null) cell.numFmt = d.numFmt;
+        if (d.numFmt) cell.numFmt = d.numFmt;
       }
       cell.font   = { name: "Arial", size: 10, bold: d.font.bold, color: { argb: d.font.argb } };
       if (d.fill) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: d.fill.argb } };
@@ -405,7 +405,10 @@ export function Financials() {
     const totV   = (v: number | null, f?: string): CD => f
       ? ({ formula: f.replace(/^=/, ""), result: v, font: { argb: TOT_FG, bold: true }, fill: { argb: TOT_BG }, align: "right", numFmt: EUR })
       : ({ text: v, font: { argb: TOT_FG, bold: true }, fill: { argb: TOT_BG }, align: "right", numFmt: EUR });
-    const pctV   = (v: number | null): CD => ({ pctStr: v != null ? `${(v * 100).toFixed(1)}%` : "", font: { argb: PCT_FG }, align: "right" });
+    // pctV: use real Excel number format so formula bar shows the formula, not a string
+    const pctV   = (v: number | null, f?: string): CD => f
+      ? ({ formula: f, result: v, font: { argb: PCT_FG }, align: "right", numFmt: "0.0%" })
+      : ({ text: v, font: { argb: PCT_FG }, align: "right", numFmt: "0.0%" });
     const blk    = (v: number | null, f?: string): CD => f
       ? ({ formula: f.replace(/^=/, ""), result: v, font: { argb: BLK_FG }, align: "right", numFmt: EUR })
       : ({ text: v, font: { argb: BLK_FG }, align: "right", numFmt: EUR });
@@ -489,8 +492,8 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   Food cost % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].fcPct)),
-      pctV(total2.fcPct),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].fcPct, pctFml(dataFirstCol + i, R_TC, R_TR))),
+      pctV(total2.fcPct, pctFml(totalColIdx, R_TC, R_TR)),
       pctV(total2.fcPct),
     ]);
     rows.push(Array(N + 3).fill(null).map(() => emp()));
@@ -506,8 +509,8 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].gmPct)),
-      pctV(total2.gmPct),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].gmPct, pctFml(dataFirstCol + i, R_GM, R_TR))),
+      pctV(total2.gmPct, pctFml(totalColIdx, R_GM, R_TR)),
       pctV(total2.gmPct),
     ]);
     rows.push(Array(N + 3).fill(null).map(() => emp()));
@@ -532,8 +535,8 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].delivPct)),
-      pctV(total2.delivPct),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].delivPct, pctFml(dataFirstCol + i, R_TD, R_TR))),
+      pctV(total2.delivPct, pctFml(totalColIdx, R_TD, R_TR)),
       pctV(total2.delivPct),
     ]);
     const R_PP = ER();
@@ -559,8 +562,8 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].cm1Pct)),
-      pctV(total2.cm1Pct),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].cm1Pct, pctFml(dataFirstCol + i, R_CM1, R_TR))),
+      pctV(total2.cm1Pct, pctFml(totalColIdx, R_CM1, R_TR)),
       pctV(total2.cm1Pct),
     ]);
     rows.push(Array(N + 3).fill(null).map(() => emp()));
@@ -571,8 +574,8 @@ export function Financials() {
     rows.push([lbl("Kitchen cost (staff)"), ...colPLs2.map((p) => blk(p.kitchenStaffCost)), tot(total2.kitchenStaffCost, sumFml(R_KS)), blk(total2.kitchenStaffCost / N || null, avgFml(R_KS))]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].staffPct)),
-      pctV(total2.staffPct),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].staffPct, pctFml(dataFirstCol + i, R_KS, R_TR))),
+      pctV(total2.staffPct, pctFml(totalColIdx, R_KS, R_TR)),
       pctV(total2.staffPct),
     ]);
     const R_UR = ER();
@@ -590,8 +593,8 @@ export function Financials() {
     ]);
     rows.push([
       lbl("   % of revenue"),
-      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].cm2Pct)),
-      pctV(total2.cm2Pct),
+      ...Array.from({ length: N }, (_, i) => pctV(colPLs2[i].cm2Pct, pctFml(dataFirstCol + i, R_CM2, R_TR))),
+      pctV(total2.cm2Pct, pctFml(totalColIdx, R_CM2, R_TR)),
       pctV(total2.cm2Pct),
     ]);
     rows.push(Array(N + 3).fill(null).map(() => emp()));
@@ -637,7 +640,7 @@ export function Financials() {
       const wCat  = (label: string, v: number | null) => [lbl(label), cat(v)];
       const wBlk  = (label: string, v: number | null, f?: string) => [lbl(label), blk(v, f)];
       const wTot  = (label: string, v: number | null, f?: string) => [lblTot(label), tot(v, f)];
-      const wPct  = (label: string, v: number | null) => [lbl(label), pctV(v)];
+      const wPct  = (label: string, v: number | null, f?: string) => [lbl(label), pctV(v, f)];
       const wCatI = (label: string, v: number | null) => [lbl(label), catI(v)];
       const wEmp  = () => [emp(), emp()];
       const f = (r: number) => `${D}${r}`;
@@ -668,10 +671,10 @@ export function Financials() {
       const W_CFC = WER(); wRows.push(wCat("Catering food cost", w.cateringFoodCost));
       const W_WA  = WER(); wRows.push(wInp("Waste", w.waste));
       const W_TC  = WER(); wRows.push(wTot("Total COGS", w.totalCOGS, `=${f(W_LFC)}+${f(W_CFC)}+${f(W_WA)}`));
-      wRows.push(wPct("   Food cost % of revenue", w.fcPct));
+      wRows.push(wPct("   Food cost % of revenue", w.fcPct, `IF(${f(W_TR)}<>0,${f(W_TC)}/${f(W_TR)},0)`));
       wRows.push(wEmp());
       const W_GM  = WER(); wRows.push(wTot("Gross Margin", w.gm, `=${f(W_TR)}-${f(W_TC)}`));
-      wRows.push(wPct("   % of revenue", w.gmPct));
+      wRows.push(wPct("   % of revenue", w.gmPct, `IF(${f(W_TR)}<>0,${f(W_GM)}/${f(W_TR)},0)`));
       wRows.push(wEmp());
 
       // ── DELIVERY & LOGISTICS ──
@@ -680,21 +683,21 @@ export function Financials() {
       const W_CD  = WER(); wRows.push(wCat("Delivery cost – Catering", w.cateringDelivery));
       const W_OL  = WER(); wRows.push(wBlk("Other Logistics", w.logisticsCost));
       const W_TD  = WER(); wRows.push(wTot("Total Delivery", w.delivTot, `=${f(W_LD)}+${f(W_CD)}+${f(W_OL)}`));
-      wRows.push(wPct("   % of revenue", w.delivPct));
+      wRows.push(wPct("   % of revenue", w.delivPct, `IF(${f(W_TR)}<>0,${f(W_TD)}/${f(W_TR)},0)`));
       const W_PP  = WER(); wRows.push(wBlk("Payment & Packaging (3%)", w.packPay, `=${f(W_TR)}*0.03`));
       wRows.push(wEmp());
       const W_CM1 = WER(); wRows.push(wTot("CM1", w.cm1, `=${f(W_GM)}-${f(W_TD)}-${f(W_PP)}`));
-      wRows.push(wPct("   % of revenue", w.cm1Pct));
+      wRows.push(wPct("   % of revenue", w.cm1Pct, `IF(${f(W_TR)}<>0,${f(W_CM1)}/${f(W_TR)},0)`));
       wRows.push(wEmp());
 
       // ── FIXED COSTS ──
       wRows.push(wSec("FIXED COSTS"));
       const W_KS  = WER(); wRows.push(wBlk("Kitchen cost (staff)", w.kitchenStaffCost));
-      wRows.push(wPct("   % of revenue", w.staffPct));
+      wRows.push(wPct("   % of revenue", w.staffPct, `IF(${f(W_TR)}<>0,${f(W_KS)}/${f(W_TR)},0)`));
       const W_UR  = WER(); wRows.push(wBlk("Utilities & rent / leasing", w.utilitiesRent));
       wRows.push(wEmp());
       const W_CM2 = WER(); void W_CM2; wRows.push(wTot("CM2 (Operating result)", w.cm2, `=${f(W_CM1)}-${f(W_KS)}-${f(W_UR)}`));
-      wRows.push(wPct("   % of revenue", w.cm2Pct));
+      wRows.push(wPct("   % of revenue", w.cm2Pct, `IF(${f(W_TR)}<>0,${f(W_CM1)}/${f(W_TR)},0)`));
       wRows.push(wEmp());
 
       // ── KPIs ──
