@@ -351,7 +351,9 @@ export function Financials() {
     const intF = "#,##0";
 
     // --- Cell factories ---
-    const lbl  = (t: string, bold = false) => mk(t, { font: { ...baseFont, bold }, alignment: { horizontal: "left", vertical: "center" } });
+    const lbl    = (t: string, bold = false) => mk(t, { font: { ...baseFont, bold }, alignment: { horizontal: "left", vertical: "center" } });
+    // Total-row label: same lime fill as the data cells, bold black — matches Numbers_Remscheid.xlsx
+    const lblTot = (t: string) => mk(t, { font: { ...baseFont, bold: true, color: { rgb: TOT_FG } }, fill: { fgColor: { rgb: TOT_BG }, patternType: "solid" }, alignment: { horizontal: "left", vertical: "center" } });
     const hdr  = (t: string | number) => mk(t, { font: { ...baseFont, bold: true, color: { rgb: INP_FG } }, fill: { fgColor: { rgb: INP_BG }, patternType: "solid" }, alignment: { horizontal: "center", vertical: "center" } }, undefined, typeof t === "number" ? "DD/MM/YYYY" : undefined);
     const sec  = (t: string) => mk(t, { font: { ...baseFont, bold: true, color: { rgb: SEC_FG } }, fill: { fgColor: { rgb: SEC_BG }, patternType: "solid" }, alignment: { horizontal: "left", vertical: "center" } });
     const inp  = (v: number | null) => mk(v, { font: { ...baseFont, color: { rgb: INP_FG } }, fill: { fgColor: { rgb: INP_BG }, patternType: "solid" }, alignment: { horizontal: "right" } }, undefined, eur);
@@ -406,7 +408,7 @@ export function Financials() {
     // Row 8: Total Revenue
     const R_TR = ER();
     rows.push([
-      lbl("Total Revenue", true),
+      lblTot("Total Revenue"),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
         return tot(colPLs[i].totalRev, `=${C(col)}${R_LR}+${C(col)}${R_CR}+${C(col)}${R_OR}`);
@@ -426,7 +428,7 @@ export function Financials() {
     rows.push([lbl("Waste"), ...colPLs.map((p) => inp(p.waste)), tot(total.waste, sumFml(R_WA)), blk(total.waste / N || null, avgFml(R_WA))]);
     const R_TC = ER();
     rows.push([
-      lbl("Total COGS", true),
+      lblTot("Total COGS"),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
         return tot(colPLs[i].totalCOGS, `=${C(col)}${R_LFC}+${C(col)}${R_CFC}+${C(col)}${R_WA}`);
@@ -443,7 +445,7 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
     const R_GM = ER();
     rows.push([
-      lbl("Gross Margin", true),
+      lblTot("Gross Margin"),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
         return tot(colPLs[i].gm, `=${C(col)}${R_TR}-${C(col)}${R_TC}`);
@@ -469,7 +471,7 @@ export function Financials() {
     rows.push([lbl("Other Logistics"), ...colPLs.map((p) => blk(p.logisticsCost)), tot(total.logisticsCost, sumFml(R_OL)), blk(total.logisticsCost / N || null, avgFml(R_OL))]);
     const R_TD = ER();
     rows.push([
-      lbl("Total Delivery", true),
+      lblTot("Total Delivery"),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
         return tot(colPLs[i].delivTot, `=${C(col)}${R_LD}+${C(col)}${R_CD}+${C(col)}${R_OL}`);
@@ -496,7 +498,7 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
     const R_CM1 = ER();
     rows.push([
-      lbl("CM1", true),
+      lblTot("CM1"),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
         return tot(colPLs[i].cm1, `=${C(col)}${R_GM}-${C(col)}${R_TD}-${C(col)}${R_PP}`);
@@ -527,7 +529,7 @@ export function Financials() {
     rows.push(Array(N + 3).fill(null).map(() => emp()));
     const R_CM2 = ER();
     rows.push([
-      lbl("CM2", true),
+      lblTot("CM2"),
       ...Array.from({ length: N }, (_, i) => {
         const col = dataFirstCol + i;
         return tot(colPLs[i].cm2, `=${C(col)}${R_CM1}-${C(col)}${R_KS}-${C(col)}${R_UR}`);
@@ -599,7 +601,7 @@ export function Financials() {
       const wInp  = (label: string, v: number | null) => [lbl(label), inp(v)];
       const wCat  = (label: string, v: number | null) => [lbl(label), cat(v)];
       const wBlk  = (label: string, v: number | null, f?: string) => [lbl(label), blk(v, f)];
-      const wTot  = (label: string, v: number | null, f?: string) => [lbl(label, true), tot(v, f)];
+      const wTot  = (label: string, v: number | null, f?: string) => [lblTot(label), tot(v, f)];
       const wPct  = (label: string, v: number | null, f?: string) => [lbl(label), pctV(v, f)];
       const wCatI = (label: string, v: number | null) => [lbl(label), mk(v, { font: { ...baseFont, color: { rgb: CAT_FG } }, alignment: { horizontal: "right" } }, undefined, intF)];
       const wEmp  = () => [emp(), emp()];
