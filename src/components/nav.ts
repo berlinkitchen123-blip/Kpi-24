@@ -25,7 +25,7 @@ export const NAV: NavItem[] = [
   { path: "/budgets", label: "Budgets", icon: PiggyBank, roles: READ, phase: 3 },
   { path: "/daily-entry", label: "Daily Entry", icon: ClipboardList, roles: ALL, phase: 4, mobile: false },
   { path: "/financials", label: "Financials RS", icon: TrendingUp, roles: READ, phase: 4, mobile: false },
-  { path: "/catering", label: "Catering Log", icon: ChefHat, roles: ALL, phase: 4, mobile: false },
+  { path: "/catering", label: "Catering Log", icon: ChefHat, roles: ["manager", "staff", "management", "catering"], phase: 4, mobile: false },
   { path: "/tours", label: "Tour Planning", icon: Map, roles: ALL, phase: 4, mobile: false },
   { path: "/fuel", label: "Fuel & Vehicles", icon: Fuel, roles: ALL, phase: 4 },
   { path: "/employees", label: "Employees", icon: Users, roles: READ, phase: 4 },

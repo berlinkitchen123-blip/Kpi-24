@@ -8,7 +8,12 @@ import { data } from "@/lib/data";
 import type { AppUser, City, CityRoles, Role } from "@/types";
 
 /** Only these email addresses may access the app. */
-const ALLOWED_EMAILS = ["harsh@bellabona.com"];
+const ALLOWED_EMAILS = ["harsh@bellabona.com", "kevin@bellabona.com"];
+
+/** Emails that get a fixed role instead of defaulting to manager. */
+const ROLE_OVERRIDES: Record<string, Role> = {
+  "kevin@bellabona.com": "catering",
+};
 
 export const DEMO_USERS: AppUser[] = [
   { uid: "demo-harsh", name: "Harsh", email: "harsh@example.com", roles: { essen: "manager", dortmund: "manager" } },
@@ -56,7 +61,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const token = await u.getIdTokenResult(true);
       const claimRoles = (token.claims.roles ?? {}) as CityRoles;
-      const roles: CityRoles = { remscheid: "manager", ...claimRoles };
+      const email = (u.email ?? "").toLowerCase();
+      const defaultRole: Role = ROLE_OVERRIDES[email] ?? "manager";
+      const roles: CityRoles = { remscheid: defaultRole, ...claimRoles };
       setUser({ uid: u.uid, name: u.displayName ?? u.email ?? "Harsh", email: u.email ?? "", roles });
       setLoading(false);
     });
@@ -116,6 +123,6 @@ export function usePermissions() {
     canAddExpense: role === "manager" || role === "staff",
     canSeeDashboard: role === "manager" || role === "management",
     canManageTasks: role === "manager",
-    readOnly: role === "management",
+    readOnly: role === "management" || role === "catering",
   };
 }
