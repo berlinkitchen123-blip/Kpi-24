@@ -212,7 +212,20 @@ export function DailyEntry() {
     setDirty(false);
   }, [date, inclInternal, inclExternal, JSON.stringify(dayData), JSON.stringify(autoUtilities), JSON.stringify(autoStaff)]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = (k: keyof Form, val: string) => { setForm((f) => ({ ...f, [k]: p(val) })); setDirty(true); };
+  const set = (k: keyof Form, val: string) => {
+    setForm((f) => {
+      const updated = { ...f, [k]: p(val) };
+      // When marketing logistics changes, re-derive lunch delivery from invoice − catering − marketing
+      if (k === "marketingLogisticsCost") {
+        const invoiceTotal = autoDelivery.totalDelivery;
+        if (invoiceTotal > 0) {
+          updated.totalDelivery = Math.max(0, Math.round((invoiceTotal - catDelivery - updated.marketingLogisticsCost) * 100) / 100);
+        }
+      }
+      return updated;
+    });
+    setDirty(true);
+  };
 
   const save = async () => {
     if (!cityId) return;
@@ -408,7 +421,19 @@ export function DailyEntry() {
             </div>
           </Field>
 
-          {F("marketingLogisticsCost", "Marketing logistics (€)")}
+          <Field label="Marketing logistics (€)">
+            <div className="space-y-1">
+              <Input className="bg-yellow-50 border-yellow-300 focus:border-brand" inputMode="decimal"
+                disabled={!isManager} placeholder="0"
+                value={form.marketingLogisticsCost > 0 ? String(form.marketingLogisticsCost) : ""}
+                onChange={(e) => set("marketingLogisticsCost", e.target.value)} />
+              {form.marketingLogisticsCost > 0 && autoDelivery.totalDelivery > 0 && (
+                <p className="text-[11px] text-orange-700 bg-orange-50 rounded px-2 py-0.5">
+                  Invoice {fmtEur(autoDelivery.totalDelivery)} − catering {fmtEur(catDelivery)} − marketing {fmtEur(form.marketingLogisticsCost)} = {fmtEur(Math.max(0, autoDelivery.totalDelivery - catDelivery - form.marketingLogisticsCost))} lunch
+                </p>
+              )}
+            </div>
+          </Field>
           {F("marketingCost", "Marketing (€)")}
         </div>
         <div className="bg-slate-100 rounded-lg px-3 py-2 text-sm space-y-1">
