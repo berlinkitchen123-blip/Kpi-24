@@ -1,6 +1,6 @@
 // Shared domain types. Every city-scoped record lives under cities/{cityId}/...
 
-export type Role = "manager" | "staff" | "management";
+export type Role = "manager" | "staff" | "management" | "catering";
 
 /** Roles are set per city: { essen: "manager", dortmund: "management" } */
 export type CityRoles = Record<string, Role>;

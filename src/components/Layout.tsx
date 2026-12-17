@@ -5,7 +5,7 @@ import { isDemo } from "@/lib/firebase/config";
 import { cn } from "@/lib/format";
 import { LIVE_PHASE, NAV } from "./nav";
 
-const ROLE_LABEL = { manager: "City Manager", staff: "Staff / driver", management: "Management (read-only)" } as const;
+const ROLE_LABEL: Record<string, string> = { manager: "City Manager", staff: "Staff / driver", management: "Management (read-only)", catering: "Catering (view only)" };
 
 export function Layout() {
   const { user, role, cities, cityId, setCityId, signOut } = useAuth();
