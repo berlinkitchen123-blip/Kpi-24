@@ -9,7 +9,7 @@ import * as mysql from "mysql2/promise";
 initializeApp();
 setGlobalOptions({ region: "europe-west3", maxInstances: 5 });
 
-const ROLES = ["manager", "staff", "management"] as const;
+const ROLES = ["manager", "staff", "management", "catering"] as const;
 type Role = (typeof ROLES)[number];
 
 /**
