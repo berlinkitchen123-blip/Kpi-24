@@ -32,7 +32,7 @@ function monthLocked(cityId, date) {
 }
 
 match /cities/{cityId} {
-  allow read: if roleIn(cityId) != null;
+  allow read: if roleIn(cityId) != null || isCateringViewer();
   allow write: if false; // cities are created by admin script only
 
   // Expenses: staff can add and see only their own, pending entries.
@@ -79,7 +79,7 @@ match /cities/{cityId} {
 
   // Approval limit etc. — everyone in the city needs to read it.
   match /config/{doc} {
-    allow read: if roleIn(cityId) != null;
+    allow read: if roleIn(cityId) != null || isCateringViewer();
     allow write: if isManager(cityId);
   }
 
