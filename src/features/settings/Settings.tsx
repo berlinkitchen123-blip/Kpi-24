@@ -14,6 +14,7 @@ const ROLES: { id: Role; label: string; desc: string }[] = [
   { id: "manager", label: "City Manager", desc: "Full access, budgets, approvals" },
   { id: "staff", label: "Staff / driver", desc: "Add expenses, sees only own entries" },
   { id: "management", label: "Management", desc: "Read-only dashboard" },
+  { id: "catering", label: "Catering", desc: "Catering Log view only" },
 ];
 
 export function Settings() {

@@ -77,16 +77,18 @@ function Gate() {
   if (cityId && !role) return <div className="p-10 text-center text-sm">No access to this city. Ask the City Manager for a role.</div>;
 
   const allowed = NAV.filter((n) => role && n.roles.includes(role));
+  // Catering-only role: redirect home to /catering
+  const homeEl = role === "catering" ? <Navigate to="/catering" replace /> : <Home />;
   return (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route element={<Layout />}>
-          <Route index element={<Home />} />
+          <Route index element={homeEl} />
           {allowed
             .filter((n) => n.path !== "/")
             .map((n) => <Route key={n.path} path={n.path.slice(1)} element={SCREENS[n.path] ?? <Placeholder />} />)}
           {allowed.some((n) => n.path === "/suppliers") && <Route path="suppliers/insights" element={<SupplierInsights />} />}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to={role === "catering" ? "/catering" : "/"} replace />} />
         </Route>
       </Routes>
     </Suspense>
