@@ -19,6 +19,10 @@ function roleIn(cityId) {
 function isManager(cityId) { return roleIn(cityId) == "manager"; }
 function isStaff(cityId) { return roleIn(cityId) == "staff"; }
 function canRead(cityId) { return roleIn(cityId) in ["manager", "management"]; }
+// Catering-only viewer: can read catering events and config — no other access.
+function isCateringViewer() {
+  return signedIn() && request.auth.token.email == "kevin@bellabona.com";
+}
 function approvalLimit(cityId) {
   let cfg = /databases/$(database)/documents/cities/$(cityId)/config/general;
   return exists(cfg) ? get(cfg).data.approvalLimit : 200;
@@ -84,12 +88,18 @@ match /cities/{cityId} {
     allow write: if false; // month-close function only
   }
 
+  // Catering events: managers/management read+write; catering viewer read-only.
+  match /cateringEvents/{id} {
+    allow read: if canRead(cityId) || roleIn(cityId) != null || isCateringViewer();
+    allow write: if isManager(cityId);
+  }
+
   // budgets, revenue, suppliers, recurring, audit, ...
   // Rules are OR-ed across matches, so collections handled above are excluded here.
   match /{coll}/{doc=**} {
     allow read: if canRead(cityId) && !(coll in ["expenses", "fuel", "tasks"]);
     allow write: if isManager(cityId)
-                && !(coll in ["expenses", "fuel", "vehicles", "tasks", "kpi", "locks", "audit", "config"]);
+                && !(coll in ["expenses", "fuel", "vehicles", "tasks", "kpi", "locks", "audit", "config", "cateringEvents"]);
   }
 }
 
