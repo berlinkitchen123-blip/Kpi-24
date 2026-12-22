@@ -102,76 +102,22 @@ export function DailyEntry() {
   }, [weekData, date]);
 
   // Auto-fetch catering data for this day from Catering Log
-  // Fetch last 90 days of expenses + day entries for fuel spread calculation
-  const ninetyDaysAgo = (() => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() - 90); return d.toISOString().slice(0, 10); })();
-  const recentExpenses = useExpenses(ninetyDaysAgo, date);
-  // DayEntries for the period — to count revenue days for fuel spread
-  const periodDayData = useDayEntries(ninetyDaysAgo, date);
+  // Fetch expenses for today only — to show 3rd-party logistics invoices
+  const recentExpenses = useExpenses(date, date);
   const DELIVERY_SUBS = ["Vehicle lease", "Vehicle rental", "3rd-party delivery"];
   const autoDelivery = useMemo(() => {
-    const allExps = recentExpenses ?? [];
-    const allDayData = periodDayData ?? {};
-    const today = new Date().toISOString().slice(0, 10);
-
-    // Sort all fuel fill-ups ascending
-    const allFuel = allExps.filter((e) => e.category === "fuel").sort((a, b) => a.date.localeCompare(b.date));
-
-    let dailyFuel = 0;
-    let fillUpDate: string | undefined;
-    let revenueDaysInPeriod = 0;
-
-    for (let i = 0; i < allFuel.length; i++) {
-      const start = allFuel[i].date;
-      const nextStart = allFuel[i + 1]?.date;
-      // Period end = day before next fill-up, or today (open-ended)
-      const periodEnd = nextStart
-        ? (() => { const d = new Date(nextStart + "T12:00:00"); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })()
-        : today;
-
-      if (date >= start && date <= periodEnd) {
-        fillUpDate = start;
-        // Count days WITH saved revenue in this period (up to and including 'date')
-        // Current date always counts (user is opening it to enter revenue)
-        let count = 0;
-        const d = new Date(start + "T12:00:00"), end = new Date(date + "T12:00:00");
-        while (d <= end) {
-          const dStr = d.toISOString().slice(0, 10);
-          if (dStr === date) {
-            count++; // current date always counts
-          } else {
-            const entry = allDayData[dStr];
-            if (entry) {
-              const r = (entry.lunchRevenue ?? 0) + (entry.cateringRevenue ?? 0) + (entry.otherRevenue ?? 0);
-              if (r > 0) count++;
-            }
-          }
-          d.setDate(d.getDate() + 1);
-        }
-        revenueDaysInPeriod = count;
-        if (count > 0) dailyFuel = Math.round(allFuel[i].amount / count * 100) / 100;
-        break;
-      }
-    }
-
-    // Logistics: today's entries only — keep individual lines for display
-    const todayExps = allExps.filter((e) => e.date === date);
+    const todayExps = recentExpenses ?? [];
     const ldLines = todayExps.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory));
     const loLines = todayExps.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory));
     const ld = ldLines.reduce((s, e) => s + e.amount, 0);
     const lo = loLines.reduce((s, e) => s + e.amount, 0);
-
-    // Fuel fill-up line for display
-    const fuelLine = allFuel.find((f) => f.date === fillUpDate);
-
     return {
-      totalDelivery: Math.round((dailyFuel + ld) * 100) / 100,
+      totalDelivery: Math.round(ld * 100) / 100,
       logisticsCost: Math.round(lo * 100) / 100,
-      fillUpDate, dailyFuel, revenueDaysInPeriod,
-      fuelLine,       // the actual fill-up expense entry
-      ldLines,        // delivery logistics invoice lines (3rd-party delivery etc.)
-      loLines,        // other logistics invoice lines
+      ldLines,
+      loLines,
     };
-  }, [recentExpenses, periodDayData, date]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recentExpenses]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const catMonth = date.slice(0, 7);
   const cateringEvents = useCateringEvents([catMonth]);
@@ -184,9 +130,7 @@ export function DailyEntry() {
   const [form, setForm] = useState<Form>(empty());
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  // Logistics include/exclude toggles (UI only, not saved to Firestore)
-  const [inclInternal, setInclInternal] = useState(true); // fuel + vehicle
-  const [inclExternal, setInclExternal] = useState(true); // 3rd-party invoices
+
 
   useEffect(() => {
     const saved = dayData?.[date];
@@ -195,14 +139,10 @@ export function DailyEntry() {
     } else {
       // No saved entry — pre-fill recurring fields from month/week
       const f = empty();
-      // Lunch delivery = selected invoice types total − catering events' share
-      const internalAmt = inclInternal ? autoDelivery.dailyFuel : 0;
-      const externalAmt = inclExternal
-        ? (autoDelivery.ldLines ?? []).reduce((s, e) => s + e.amount, 0)
-        : 0;
-      const selectedTotal = Math.round((internalAmt + externalAmt) * 100) / 100;
-      if (selectedTotal > 0)
-        f.totalDelivery = Math.max(0, Math.round((selectedTotal - catDelivery) * 100) / 100);
+      // Lunch delivery = external logistics invoices − catering share
+      const externalAmt = (autoDelivery.ldLines ?? []).reduce((s, e) => s + e.amount, 0);
+      if (externalAmt > 0)
+        f.totalDelivery = Math.max(0, Math.round((externalAmt - catDelivery) * 100) / 100);
       if (autoDelivery.logisticsCost > 0) f.logisticsCost = autoDelivery.logisticsCost;
       if (autoUtilities) f.utilitiesRent = autoUtilities.value;
       if (autoStaffFromEmployees) f.kitchenStaffCost = autoStaffFromEmployees.value;
@@ -210,7 +150,7 @@ export function DailyEntry() {
       setForm(f);
     }
     setDirty(false);
-  }, [date, inclInternal, inclExternal, JSON.stringify(dayData), JSON.stringify(autoUtilities), JSON.stringify(autoStaff)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [date, JSON.stringify(dayData), JSON.stringify(autoUtilities), JSON.stringify(autoStaff)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (k: keyof Form, val: string) => {
     setForm((f) => {
@@ -327,29 +267,10 @@ export function DailyEntry() {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Lunch Delivery (€)">
             <div className="space-y-1">
-              {/* Internal / External toggles */}
-              <div className="flex gap-2">
-                <button type="button"
-                  onClick={() => setInclInternal((v) => !v)}
-                  className={`text-[11px] px-2 py-0.5 rounded-full border font-medium transition-colors ${inclInternal ? "bg-green-100 border-green-400 text-green-800" : "bg-slate-100 border-slate-300 text-slate-400 line-through"}`}>
-                  ⛽ Internal
-                </button>
-                <button type="button"
-                  onClick={() => setInclExternal((v) => !v)}
-                  className={`text-[11px] px-2 py-0.5 rounded-full border font-medium transition-colors ${inclExternal ? "bg-green-100 border-green-400 text-green-800" : "bg-slate-100 border-slate-300 text-slate-400 line-through"}`}>
-                  🚚 External
-                </button>
-              </div>
               <Input className="bg-yellow-50 border-yellow-300 focus:border-brand" inputMode="decimal"
                 disabled={!isManager} placeholder="0"
                 value={form.totalDelivery > 0 ? String(form.totalDelivery) : ""}
                 onChange={(e) => set("totalDelivery", e.target.value)} />
-              {/* Invoice breakdown + catering subtraction */}
-              {autoDelivery.fuelLine && (
-                <p className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
-                  ⛽ {autoDelivery.fuelLine.supplier || "Fuel"} — {fmtEur(autoDelivery.fuelLine.amount)} fill-up on {autoDelivery.fillUpDate} ÷ {autoDelivery.revenueDaysInPeriod} revenue days = {fmtEur(autoDelivery.dailyFuel)}/day
-                </p>
-              )}
               {autoDelivery.ldLines?.map((e) => (
                 <p key={e.id} className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
                   🚚 {e.supplier || e.subcategory} — {fmtEur(e.amount)} ({e.subcategory})
