@@ -19,6 +19,8 @@ type SortKey = "date" | "amount" | "supplier" | "category" | "vat" | "netto";
 export function ExpensesList() {
   const [params, setParams] = useSearchParams();
   const month = params.get("month") ?? currentMonth();
+  const dateFrom = params.get("dateFrom") ?? "";
+  const dateTo = params.get("dateTo") ?? "";
   const category = params.get("category") ?? "";
   const type = params.get("type") ?? "";
   const vat = params.get("vat") ?? "";
@@ -49,10 +51,12 @@ export function ExpensesList() {
     );
   };
 
-  const { from, to } = monthRange(month);
+  const { from: mFrom, to: mTo } = monthRange(month);
+  // Custom date range overrides month picker when both dateFrom and dateTo are set
+  const from = dateFrom || mFrom;
+  const to = dateTo || mTo;
   // One stable live subscription for the whole history (see useAllExpenses);
-  // the month is then just a client-side filter, same as category/supplier/etc.,
-  // so switching months is instant instead of re-opening a Firestore listener.
+  // the range is then just a client-side filter, same as category/supplier/etc.
   const everything = useAllExpenses();
   const all = useMemo(
     () => (everything === null ? null : everything.filter((e) => e.date >= from && e.date <= to)),
@@ -165,7 +169,18 @@ export function ExpensesList() {
       </div>
 
       <Card className="flex flex-wrap items-center gap-2 p-3">
-        <MonthPicker value={month} onChange={(m) => set("month", m === currentMonth() ? "" : m)} />
+        {/* Date range — when set, overrides month picker */}
+        <div className="flex items-center gap-1">
+          <input type="date" value={dateFrom} onChange={(e) => setMany({ dateFrom: e.target.value, dateTo: dateTo || e.target.value })}
+            className="h-9 rounded-lg border border-line bg-surface px-2 text-sm" />
+          <span className="text-xs text-muted">→</span>
+          <input type="date" value={dateTo} onChange={(e) => setMany({ dateTo: e.target.value, dateFrom: dateFrom || e.target.value })}
+            className="h-9 rounded-lg border border-line bg-surface px-2 text-sm" />
+          {(dateFrom || dateTo) && (
+            <button onClick={() => setMany({ dateFrom: "", dateTo: "" })} className="text-xs text-muted hover:text-brand px-1">✕</button>
+          )}
+        </div>
+        {!(dateFrom || dateTo) && <MonthPicker value={month} onChange={(m) => set("month", m === currentMonth() ? "" : m)} />}
         <select value={category} onChange={(e) => setMany({ category: e.target.value, ...(e.target.value !== "nonfood" ? { type: "" } : {}) })} className="h-9 rounded-lg border border-line bg-surface px-2 text-sm" aria-label="Category filter">
           <option value="">All categories</option>
           {EXPENSE_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
