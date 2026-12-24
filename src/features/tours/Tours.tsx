@@ -3,12 +3,13 @@
  * Every cell is editable; changes auto-save to Firestore.
  * Two PDF downloads: Driver (with invoice) and Kitchen (with time calculations).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChefHat, ChevronDown, ChevronUp, ClipboardPaste, Plus, Trash2, Truck } from "lucide-react";
 import { data } from "@/lib/data";
 import { useTourStops } from "@/hooks/useLive";
 import { useAuth } from "@/hooks/useAuth";
 import { weekMonday } from "@/lib/kpi";
+import { mergePlan, parsePlan, planWeeks } from "@/lib/tourImport";
 import type { StopType, TourStop } from "@/types";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -395,7 +396,8 @@ function EditCell({ value, onChange, className = "", placeholder = "", multiline
 export function Tours() {
   const { cityId } = useAuth();
   const [weekMon, setWeekMon] = useState(todayMonday);
-  const stops = useTourStops(weekMon) ?? [];
+  const liveStops = useTourStops(weekMon);
+  const stops = useMemo(() => (liveStops ?? []).filter((s) => !s.hidden), [liveStops]);
   const saving = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null); // stopId awaiting confirm
 
@@ -403,39 +405,32 @@ export function Tours() {
   const prevWeek = () => setWeekMon((w) => addDays(w, -7));
   const nextWeek = () => setWeekMon((w) => addDays(w, 7));
 
-  // Import week data from JSON (paste from Claude)
+  // Import a tour plan (file or pasted JSON) and merge it into the weeks it covers
   const [importing, setImporting] = useState(false);
   const [importJson, setImportJson] = useState("");
   const [importMsg, setImportMsg] = useState("");
   const [showImport, setShowImport] = useState(false);
 
-  const importStops = useCallback(async () => {
-    if (!importJson.trim()) { setImportMsg("❌ Nothing pasted"); return; }
-    if (!cityId) { setImportMsg(`❌ Not logged in (cityId missing)`); return; }
+  const importPlan = useCallback(async (json: string) => {
+    if (!cityId) { setImportMsg("❌ Not logged in (cityId missing)"); return; }
     setImporting(true);
     setImportMsg("");
     try {
-      const parsed = JSON.parse(importJson) as Record<string, unknown>[];
-      if (!Array.isArray(parsed)) throw new Error("JSON must be an array");
-      // Delete existing stops for this week
-      for (const s of stops) {
-        try { await data.deleteTourStop(cityId, s.id); } catch { /* ignore */ }
-      }
-      // Insert new stops
-      let count = 0;
-      for (const s of parsed) {
-        await data.setTourStop(cityId, { ...(s as Parameters<typeof data.setTourStop>[1]), weekMonday: weekMon });
-        count++;
-      }
-      setImportMsg(`✅ Imported ${count} stops for week ${weekMon} into city "${cityId}"`);
+      const plan = parsePlan(json);
+      const existing = (await Promise.all(planWeeks(plan).map((w) => data.getTourStops(cityId, w)))).flat();
+      const r = mergePlan(plan, existing);
+      for (const s of r.save) await data.setTourStop(cityId, s);
+      for (const id of r.remove) await data.deleteTourStop(cityId, id);
+      setImportMsg(`✅ ${plan.stops.length} stops in the plan: ${r.added} new, ${r.save.length - r.added} updated, ${r.remove.length} removed, ${r.kept} kept as you edited them`);
       setImportJson("");
-      // Don't close — keep panel open so user can see the message
+      const first = plan.stops[0];
+      if (first && !plan.stops.some((s) => weekMonday(s.date) === weekMon)) setWeekMon(weekMonday(first.date));
     } catch (e: unknown) {
       setImportMsg(`❌ ${(e as Error).message}`);
     } finally {
       setImporting(false);
     }
-  }, [cityId, importJson, stops, weekMon]);
+  }, [cityId, weekMon]);
 
   // Save a stop (create or update)
   const saveStop = useCallback(async (stop: TourStop) => {
@@ -462,9 +457,12 @@ export function Tours() {
   // Delete a stop (inline confirm — no browser dialog)
   const deleteStop = useCallback(async (id: string) => {
     if (!cityId) return;
-    await data.deleteTourStop(cityId, id);
+    const stop = stops.find((s) => s.id === id);
+    // An automatic stop is only hidden, otherwise the next run would bring it back.
+    if (stop?.autoKey) await data.setTourStop(cityId, { ...stop, hidden: true });
+    else await data.deleteTourStop(cityId, id);
     setConfirmDelete(null);
-  }, [cityId]);
+  }, [cityId, stops]);
 
   // Move a stop up or down within its day
   const moveStop = useCallback(async (stop: TourStop, dir: "up" | "down") => {
@@ -511,7 +509,7 @@ export function Tours() {
           className="flex items-center gap-1.5 rounded-md border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 transition-colors"
         >
           <ClipboardPaste className="h-3.5 w-3.5" />
-          Import from Claude
+          Import plan
         </button>
 
         {/* Downloads */}
@@ -534,7 +532,19 @@ export function Tours() {
       {/* Import JSON panel */}
       {showImport && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-2">
-          <p className="text-xs text-blue-800 font-medium">Paste the JSON from Claude → click Import. Replaces all stops for this week.</p>
+          <p className="text-xs text-blue-800 font-medium">Choose the plan file, or paste the JSON and click Import. New stops are added; your own edits, rows and deletions stay.</p>
+          <input
+            type="file"
+            accept=".json,application/json"
+            aria-label="Tour plan file"
+            disabled={importing}
+            className="block text-xs text-blue-800"
+            onChange={async (e) => {
+              const input = e.target, file = input.files?.[0];
+              if (file) await importPlan(await file.text());
+              input.value = "";
+            }}
+          />
           <textarea
             className="w-full h-32 text-xs font-mono rounded border border-blue-300 bg-white p-2 outline-none focus:ring-1 focus:ring-blue-400"
             placeholder='[{"date":"2026-12-15","type":"DELIVERY","clientName":"Check24",...}]'
@@ -543,7 +553,7 @@ export function Tours() {
           />
           <div className="flex items-center gap-2">
             <button
-              onClick={importStops}
+              onClick={() => importPlan(importJson)}
               disabled={importing || !importJson.trim()}
               className="rounded-md bg-blue-600 text-white px-4 py-1.5 text-xs font-medium hover:bg-blue-700 disabled:opacity-50"
             >
@@ -639,7 +649,7 @@ export function Tours() {
                               className="w-full text-xs rounded border-0 outline-none focus:ring-1 focus:ring-blue-300 bg-transparent font-semibold"
                               style={{ color: stop.city === "Dortmund" ? "#1e40af" : "#b91c1c" }}
                             >
-                              {NRW_CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                              {[...new Set([...NRW_CITIES, stop.city])].map((c) => <option key={c} value={c}>{c}</option>)}
                             </select>
                           </td>
 

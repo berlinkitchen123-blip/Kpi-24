@@ -204,6 +204,9 @@ export interface TourStop {
   notes: string;
   sortOrder: number;
   updatedAt: string;
+  autoKey?: string;          // set on stops filled in by scripts/tour-plan.mjs
+  auto?: Partial<TourStop>;  // the values it last filled in, so edits made by hand can be told apart
+  hidden?: boolean;          // an automatic stop deleted by hand; kept so the next run does not bring it back
 }
 
 /** Headline numbers, calculated from expenses + revenue + budgets. */

@@ -58,6 +58,7 @@ export interface DataSource {
   deleteUtilityItem(cityId: string, id: string): Promise<void>;
 
   subscribeTourStops(cityId: string, weekMonday: string, cb: (stops: TourStop[]) => void): Unsubscribe;
+  getTourStops(cityId: string, weekMonday: string): Promise<TourStop[]>;
   setTourStop(cityId: string, stop: (Omit<TourStop, "id" | "updatedAt"> & { id?: string })): Promise<string>;
   deleteTourStop(cityId: string, id: string): Promise<void>;
 }
