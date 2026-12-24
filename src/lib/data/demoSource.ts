@@ -270,6 +270,7 @@ export const demoSource: DataSource = {
 
   // Tour stops — in-memory demo
   subscribeTourStops(_c, _w, cb) { cb([]); return () => {}; },
+  async getTourStops() { return []; },
   async setTourStop(_c, stop) { return stop.id ?? "demo-stop"; },
   async deleteTourStop() {},
 };

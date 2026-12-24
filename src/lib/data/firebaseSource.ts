@@ -1,5 +1,5 @@
 import {
-  addDoc, collection, deleteDoc, doc, getDoc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
+  addDoc, collection, deleteDoc, doc, getDoc, getDocsFromServer, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
   type QueryConstraint, type Timestamp,
 } from "firebase/firestore";
 import { fb } from "@/lib/firebase/config";
@@ -210,6 +210,11 @@ export const firebaseSource: DataSource = {
     return onSnapshot(q, (snap) =>
       cb(snap.docs.map((d) => ({ ...(d.data() as TourStop), id: d.id }))),
     );
+  },
+  async getTourStops(cityId, weekMonday) {
+    // Always the live rows: merging into a stale cache could overwrite an edit.
+    const snap = await getDocsFromServer(query(collection(fb().db, "cities", cityId, "tourStops"), where("weekMonday", "==", weekMonday)));
+    return snap.docs.map((d) => ({ ...(d.data() as TourStop), id: d.id }));
   },
   async setTourStop(cityId, stop: { id?: string; [k: string]: unknown }) {
     if (stop.id) {
