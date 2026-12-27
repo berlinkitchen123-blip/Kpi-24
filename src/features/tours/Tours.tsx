@@ -2,7 +2,7 @@
  * Tour Planning — weekly driver charge sheet.
  * Every cell is editable; changes auto-save to Firestore.
  * Every stop gets an internal or external driver; only external tours are invoiced.
- * Two PDF downloads: Driver (all or one driver) and Kitchen (with time calculations).
+ * Two PDF downloads: Driver (all or one driver) and Kitchen (with the ready-by time).
  */
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ChefHat, ChevronDown, ChevronUp, ClipboardPaste, Plus, Trash2, Truck, Users, X } from "lucide-react";
@@ -48,14 +48,8 @@ function minusMinutes(timeStr: string, mins: number): string {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
-function kitchenTimes(eatingTime: string) {
-  if (!eatingTime.trim()) return { leaving: "", dispatch: "", readyBy: "" };
-  return {
-    leaving: minusMinutes(eatingTime, 75),   // eating − 1h15m
-    dispatch: minusMinutes(eatingTime, 105),  // eating − 1h45m
-    readyBy: minusMinutes(eatingTime, 135),  // eating − 2h15m
-  };
-}
+/** The food is ready 2 h 15 min before the client eats. */
+const readyBy = (s: TourStop) => minusMinutes(eatingOf(s), 135);
 
 const STOP_TYPES: StopType[] = ["DELIVERY", "DELIVERY SETUP", "TESTING", "PICKUP ONLY"];
 
@@ -120,7 +114,7 @@ function buildDriverHTML(stops: TourStop[], weekMon: string, only?: DriverShare)
   // Group by date, inject a day-band header row before each new date
   let lastDate = "";
   const rows = sorted.map((s) => {
-    const band = s.date !== lastDate ? dayBand(s.date, 8 + +showDriver + +showInvoice) : "";
+    const band = s.date !== lastDate ? dayBand(s.date, 7 + +showDriver + +showInvoice) : "";
     lastDate = s.date;
     const pill = TYPE_PILL[s.type] ?? "background:#e5e7eb;color:#374151;";
     const cityColor = s.city === "Dortmund" ? "#1d4ed8" : "#b91c1c";
@@ -131,7 +125,6 @@ function buildDriverHTML(stops: TourStop[], weekMon: string, only?: DriverShare)
       ${showDriver ? `<td class="driver">${driverName(s) || "—"}</td>` : ""}
       <td class="mono center">${s.distance}</td>
       <td class="mono center bold time">${s.deliveryTime || "—"}</td>
-      <td class="mono center bold time">${s.eatingTime || "—"}</td>
       <td class="center pickup">${s.pickup || "—"}</td>
       ${showInvoice ? `<td class="invoice">${(s.driverType !== "internal" && s.invoiceAmount) || "—"}</td>` : ""}
       <td class="notes">${s.notes}</td>
@@ -228,7 +221,6 @@ ${showInvoice ? `<p class="caption">Invoice Amount is the agreed charge per rout
     ${showDriver ? "<th>Driver</th>" : ""}
     <th class="c">Distance</th>
     <th class="c">Delivery</th>
-    <th class="c">Eating</th>
     <th class="c">Pickup</th>
     ${showInvoice ? "<th>Invoice</th>" : ""}
     <th>Notes</th>
@@ -252,19 +244,15 @@ function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
   const rows = sorted
     .filter((s) => s.type !== "PICKUP ONLY")
     .map((s) => {
-      const t = kitchenTimes(eatingOf(s));
-      const band = s.date !== lastDate ? `<tr class="day-band"><td colspan="8"><span class="day-name">${new Date(s.date + "T12:00:00").toLocaleDateString("en-GB",{weekday:"long"}).toUpperCase()}</span><span class="day-date">${new Date(s.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})}</span></td></tr>` : "";
+      const ready = readyBy(s);
+      const band = s.date !== lastDate ? `<tr class="day-band"><td colspan="5"><span class="day-name">${new Date(s.date + "T12:00:00").toLocaleDateString("en-GB",{weekday:"long"}).toUpperCase()}</span><span class="day-date">${new Date(s.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})}</span></td></tr>` : "";
       lastDate = s.date;
       const pill = TYPE_PILL[s.type] ?? "background:#e5e7eb;color:#374151;";
-      const hasTime = !!t.readyBy;
       return `${band}<tr>
         <td class="type-cell"><span class="pill" style="${pill}">${s.type}</span></td>
         <td class="loc"><strong>${s.clientName}</strong><div class="addr">${s.address}</div></td>
         <td class="city-col">${s.city}</td>
-        <td class="mono center eat">${s.eatingTime || "—"}</td>
-        <td class="mono center t-col ${hasTime ? "gt" : ""}">${t.readyBy || "—"}</td>
-        <td class="mono center t-col ${hasTime ? "gt" : ""}">${t.dispatch || "—"}</td>
-        <td class="mono center t-col ${hasTime ? "gt" : ""}">${t.leaving || "—"}</td>
+        <td class="mono center t-col ${ready ? "gt" : ""}">${ready || "—"}</td>
         <td class="notes">${s.notes}</td>
       </tr>`;
     }).join("");
@@ -287,10 +275,6 @@ function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
   .ph-addr { padding:10px 14px; border-left:1px solid rgba(255,255,255,.15); display:flex; flex-direction:column; justify-content:center; min-width:140px; }
   .ph-addr .lbl { font-size:5.5pt; letter-spacing:2px; color:#bbf7d0; text-transform:uppercase; }
   .ph-addr .val { font-size:7.5pt; font-weight:600; margin-top:2px; line-height:1.4; }
-
-  /* ── Legend ── */
-  .legend { font-size:6.5pt; color:#374151; margin-bottom:5px; padding:4px 10px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:4px; }
-  .legend strong { color:#14532d; }
 
   /* ── Table ── */
   table { width:100%; border-collapse:collapse; }
@@ -317,14 +301,12 @@ function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
   .city-col { font-size:7.5pt; font-weight:700; color:#0f766e; white-space:nowrap; vertical-align:middle; }
   .mono { font-family:'Courier New',monospace; }
   .center { text-align:center; }
-  .eat { font-size:9pt; font-weight:700; color:#374151; vertical-align:middle; }
   .t-col { font-size:9pt; color:#9ca3af; vertical-align:middle; }
   .t-col.gt { font-weight:800; color:#15803d; }
   .notes { font-size:6.5pt; color:#374151; line-height:1.4; }
 
   /* ── Footer ── */
   .foot { margin-top:6px; display:flex; justify-content:space-between; align-items:center; padding:5px 10px; background:#14532d; border-radius:4px; color:#fff; font-size:7pt; }
-  .foot .info { color:#bbf7d0; font-size:6pt; }
 
   @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
 </style></head><body>
@@ -344,20 +326,12 @@ function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
   </div>
 </div>
 
-<div class="legend">
-  <strong>Time formula:</strong>&nbsp; Ready by = Eating − 2h 15m &nbsp;|&nbsp; Dispatch = Eating − 1h 45m &nbsp;|&nbsp; Leaving = Eating − 1h 15m &nbsp;&nbsp;
-  <strong>Example:</strong>&nbsp; Eating 12:30 → Ready by 10:15 → Dispatch 10:45 → Leaving 11:15
-</div>
-
 <table>
   <thead><tr>
     <th>Type</th>
     <th>Client / Address</th>
     <th>City</th>
-    <th class="c">Eating Time</th>
     <th class="c th-green">Ready By</th>
-    <th class="c th-green">Dispatch</th>
-    <th class="c th-green">Leaving</th>
     <th>Notes / Dietary</th>
   </tr></thead>
   <tbody>${rows}</tbody>
@@ -365,7 +339,6 @@ function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
 
 <div class="foot">
   <span>${sorted.filter(s=>s.type!=="PICKUP ONLY").length} production stop${sorted.filter(s=>s.type!=="PICKUP ONLY").length !== 1 ? "s" : ""}</span>
-  <span class="info">Ready by = eating − 2h 15m &nbsp;|&nbsp; Dispatch = eating − 1h 45m &nbsp;|&nbsp; Leaving = eating − 1h 15m</span>
 </div>
 
 <script>window.onload=()=>window.print();</script>
@@ -771,7 +744,7 @@ export function Tours() {
                           </td>
 
                           {/* Ready by (read-only, computed) */}
-                          <td className="px-2 py-1 border-b border-border text-center font-bold text-green-700">{kitchenTimes(eatingOf(stop)).readyBy || "—"}</td>
+                          <td className="px-2 py-1 border-b border-border text-center font-bold text-green-700">{readyBy(stop) || "—"}</td>
 
                           {/* Pickup */}
                           <td className="px-2 py-1 border-b border-border">
