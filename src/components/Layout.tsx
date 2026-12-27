@@ -75,7 +75,7 @@ export function Layout() {
           </button>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-5 lg:px-8 lg:pb-10">
+        <main className="mx-auto w-full max-w-6xl has-[[data-wide]]:max-w-none flex-1 px-4 pb-24 pt-5 lg:px-8 lg:pb-10">
           <Outlet />
         </main>
 

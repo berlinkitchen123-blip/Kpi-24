@@ -1,4 +1,4 @@
-import type { Budget, CateringEvent, City, CityConfig, Employee, Expense, MeterReading, Revenue, SyncState, Task, UtilityItem, DayEntry } from "@/types";
+import type { Budget, CateringEvent, City, CityConfig, Driver, Employee, Expense, MeterReading, Revenue, SyncState, Task, UtilityItem, DayEntry } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 // In-memory sample data for the preview. Nothing is persisted; reload resets it.
@@ -30,6 +30,7 @@ let tasks: Task[] = [
 
 let sync: SyncState = { lastSyncedAt: ago(0.3) };
 let config: CityConfig = { ...DEFAULT_CONFIG };
+let drivers: Driver[] = [];
 
 // ---- Seeded sample expenses for the last 6 months -------------------------------------------
 let seed = 42;
@@ -272,7 +273,12 @@ export const demoSource: DataSource = {
   subscribeTourStops(_c, _w, cb) { cb([]); return () => {}; },
   async getTourStops() { return []; },
   async setTourStop(_c, stop) { return stop.id ?? "demo-stop"; },
+  async updateTourStop() {},
   async deleteTourStop() {},
+
+  subscribeDrivers: (_c, cb) => sub(() => cb([...drivers])),
+  async addDriver(_c, d) { drivers.push({ ...d, id: `d${++idc}` }); emit(); },
+  async deleteDriver(_c, id) { drivers = drivers.filter((d) => d.id !== id); emit(); },
 };
 
 /** Demo-only helper to simulate a sync run. */

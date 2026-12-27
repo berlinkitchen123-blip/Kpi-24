@@ -1,16 +1,18 @@
 /**
  * Tour Planning — weekly driver charge sheet.
  * Every cell is editable; changes auto-save to Firestore.
- * Two PDF downloads: Driver (with invoice) and Kitchen (with time calculations).
+ * Every stop gets an internal or external driver; only external tours are invoiced.
+ * Two PDF downloads: Driver (all or one driver) and Kitchen (with time calculations).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChefHat, ChevronDown, ChevronUp, ClipboardPaste, Plus, Trash2, Truck } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { ChefHat, ChevronDown, ChevronUp, ClipboardPaste, Plus, Trash2, Truck, Users, X } from "lucide-react";
 import { data } from "@/lib/data";
-import { useTourStops } from "@/hooks/useLive";
+import { useDrivers, useTourStops } from "@/hooks/useLive";
 import { useAuth } from "@/hooks/useAuth";
 import { weekMonday } from "@/lib/kpi";
+import { byDriver, DRIVER_LABEL, driverKey, driverName, eatingOf, invoiced, isSameTour, withSameTour, type DriverShare } from "@/lib/tour";
 import { mergePlan, parsePlan, planWeeks } from "@/lib/tourImport";
-import type { StopType, TourStop } from "@/types";
+import type { DriverType, StopType, TourStop } from "@/types";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -64,6 +66,12 @@ const TYPE_COLORS: Record<StopType, string> = {
   "PICKUP ONLY": "#6b7280",
 };
 
+const DRIVER_COLORS: Record<DriverType | "", string> = {
+  internal: "bg-emerald-100 text-emerald-900",
+  external: "bg-violet-100 text-violet-900",
+  "": "bg-amber-100 text-amber-900", // nobody yet
+};
+
 const NRW_CITIES = ["Dortmund", "Düsseldorf", "Köln", "Essen", "Duisburg", "Bonn", "Wuppertal", "Solingen", "Bochum", "Remscheid"];
 
 function emptyStop(weekMonday: string, date: string, sortOrder: number): Omit<TourStop, "id" | "updatedAt"> {
@@ -94,20 +102,25 @@ const TYPE_PILL: Record<StopType, string> = {
   "PICKUP ONLY":    "background:#f1f5f9;color:#475569;",
 };
 
-function dayBand(date: string): string {
+function dayBand(date: string, columns: number): string {
   const d = new Date(date + "T12:00:00");
   const day = d.toLocaleDateString("en-GB", { weekday: "long" }).toUpperCase();
   const dm  = d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  return `<tr class="day-band"><td colspan="9"><span class="day-name">${day}</span><span class="day-date">${dm}</span></td></tr>`;
+  return `<tr class="day-band"><td colspan="${columns}"><span class="day-name">${day}</span><span class="day-date">${dm}</span></td></tr>`;
 }
 
-function buildDriverHTML(stops: TourStop[], weekMon: string): string {
-  const sorted = [...stops].sort((a, b) => a.date !== b.date ? a.date.localeCompare(b.date) : a.sortOrder - b.sortOrder);
+/** The sheet for all drivers, or for `only` one of them. Internal drivers get theirs without prices. */
+function buildDriverHTML(stops: TourStop[], weekMon: string, only?: DriverShare): string {
+  const sorted = stops.filter((s) => !only || driverKey(s) === only.key)
+    .sort((a, b) => a.date !== b.date ? a.date.localeCompare(b.date) : a.sortOrder - b.sortOrder);
+  const showDriver = !only && sorted.some((s) => s.driverType);
+  const showInvoice = only?.type !== "internal";
+  const title = showInvoice ? "Driver Charge Sheet" : "Driver Tour Plan";
 
   // Group by date, inject a day-band header row before each new date
   let lastDate = "";
   const rows = sorted.map((s) => {
-    const band = s.date !== lastDate ? dayBand(s.date) : "";
+    const band = s.date !== lastDate ? dayBand(s.date, 8 + +showDriver + +showInvoice) : "";
     lastDate = s.date;
     const pill = TYPE_PILL[s.type] ?? "background:#e5e7eb;color:#374151;";
     const cityColor = s.city === "Dortmund" ? "#1d4ed8" : "#b91c1c";
@@ -115,21 +128,20 @@ function buildDriverHTML(stops: TourStop[], weekMon: string): string {
       <td class="type-cell"><span class="pill" style="${pill}">${s.type}</span></td>
       <td class="loc"><strong>${s.clientName}</strong><div class="addr">${s.address}</div></td>
       <td class="city" style="color:${cityColor}">${s.city}</td>
+      ${showDriver ? `<td class="driver">${driverName(s) || "—"}</td>` : ""}
       <td class="mono center">${s.distance}</td>
       <td class="mono center bold time">${s.deliveryTime || "—"}</td>
       <td class="mono center bold time">${s.eatingTime || "—"}</td>
       <td class="center pickup">${s.pickup || "—"}</td>
-      <td class="invoice">${s.invoiceAmount || "—"}</td>
+      ${showInvoice ? `<td class="invoice">${(s.driverType !== "internal" && s.invoiceAmount) || "—"}</td>` : ""}
       <td class="notes">${s.notes}</td>
     </tr>`;
   }).join("");
 
-  const totalInvoiced = sorted.reduce((sum, s) => {
-    const m = s.invoiceAmount?.match(/(\d+)/); return sum + (m ? +m[1] : 0);
-  }, 0);
+  const totalInvoiced = sorted.reduce((sum, s) => sum + invoiced(s), 0);
 
   return `<!DOCTYPE html><html><head><meta charset="UTF-8">
-<title>Driver Charge Sheet — NRW ${fmtWeekLabel(weekMon)}</title>
+<title>${title}${only ? ` ${only.name}` : ""} — NRW ${fmtWeekLabel(weekMon)}</title>
 <style>
   @page { size: A4 landscape; margin: 10mm 8mm; }
   * { box-sizing:border-box; margin:0; padding:0; }
@@ -175,6 +187,7 @@ function buildDriverHTML(stops: TourStop[], weekMon: string): string {
   .loc strong { font-size:7.5pt; font-weight:700; display:block; }
   .addr { font-size:6.5pt; color:#64748b; margin-top:1px; line-height:1.3; }
   .city { font-size:7.5pt; font-weight:700; white-space:nowrap; vertical-align:middle; }
+  .driver { font-size:7.5pt; font-weight:700; vertical-align:middle; }
   .mono { font-family: 'Courier New', monospace; }
   .bold { font-weight:700; }
   .center { text-align:center; }
@@ -196,8 +209,8 @@ function buildDriverHTML(stops: TourStop[], weekMon: string): string {
     <div class="tagline">Food Creators</div>
   </div>
   <div class="ph-title">
-    <h1>Driver Charge Sheet</h1>
-    <p>NRW Routes &nbsp;·&nbsp; ${fmtWeekLabel(weekMon)}</p>
+    <h1>${title}</h1>
+    <p>${only ? only.name : "NRW Routes"} &nbsp;·&nbsp; ${fmtWeekLabel(weekMon)}</p>
   </div>
   <div class="ph-addr">
     <div class="lbl">Kitchen Pickup</div>
@@ -205,18 +218,19 @@ function buildDriverHTML(stops: TourStop[], weekMon: string): string {
   </div>
 </div>
 
-<p class="caption">Invoice Amount is the agreed charge per route, excl. VAT. Where stops share a tour, charge appears once on the first stop — others read "same tour". Pickups included.</p>
+${showInvoice ? `<p class="caption">Invoice Amount is the agreed charge per route, excl. VAT. Where stops share a tour, charge appears once on the first stop — others read "same tour". Pickups included.</p>` : ""}
 
 <table>
   <thead><tr>
     <th>Type</th>
     <th>Client / Address</th>
     <th>City</th>
+    ${showDriver ? "<th>Driver</th>" : ""}
     <th class="c">Distance</th>
     <th class="c">Delivery</th>
     <th class="c">Eating</th>
     <th class="c">Pickup</th>
-    <th>Invoice</th>
+    ${showInvoice ? "<th>Invoice</th>" : ""}
     <th>Notes</th>
   </tr></thead>
   <tbody>${rows}</tbody>
@@ -224,7 +238,7 @@ function buildDriverHTML(stops: TourStop[], weekMon: string): string {
 
 <div class="foot">
   <span>${sorted.length} stop${sorted.length !== 1 ? "s" : ""} · ${[...new Set(sorted.map(s => s.date))].length} days</span>
-  <span class="total">Total invoiced: ${totalInvoiced} € + VAT</span>
+  ${showInvoice ? `<span class="total">Total invoiced: ${totalInvoiced} € + VAT</span>` : ""}
 </div>
 
 <script>window.onload=()=>window.print();</script>
@@ -238,11 +252,11 @@ function buildKitchenHTML(stops: TourStop[], weekMon: string): string {
   const rows = sorted
     .filter((s) => s.type !== "PICKUP ONLY")
     .map((s) => {
-      const t = kitchenTimes(s.eatingTime);
+      const t = kitchenTimes(eatingOf(s));
       const band = s.date !== lastDate ? `<tr class="day-band"><td colspan="8"><span class="day-name">${new Date(s.date + "T12:00:00").toLocaleDateString("en-GB",{weekday:"long"}).toUpperCase()}</span><span class="day-date">${new Date(s.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})}</span></td></tr>` : "";
       lastDate = s.date;
       const pill = TYPE_PILL[s.type] ?? "background:#e5e7eb;color:#374151;";
-      const hasTime = !!s.eatingTime.trim();
+      const hasTime = !!t.readyBy;
       return `${band}<tr>
         <td class="type-cell"><span class="pill" style="${pill}">${s.type}</span></td>
         <td class="loc"><strong>${s.clientName}</strong><div class="addr">${s.address}</div></td>
@@ -398,8 +412,13 @@ export function Tours() {
   const [weekMon, setWeekMon] = useState(todayMonday);
   const liveStops = useTourStops(weekMon);
   const stops = useMemo(() => (liveStops ?? []).filter((s) => !s.hidden), [liveStops]);
-  const saving = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null); // stopId awaiting confirm
+  const drivers = useDrivers();
+  const [showDrivers, setShowDrivers] = useState(false);
+  const [newDriver, setNewDriver] = useState<{ name: string; type: DriverType }>({ name: "", type: "internal" });
+  const shares = useMemo(() => byDriver(stops), [stops]);
+  const [pdfKey, setPdfKey] = useState("");
+  const pdfFor = shares.find((d) => d.key && d.key === pdfKey); // back to all drivers when this one has no stop in the week
 
   // Navigate weeks
   const prevWeek = () => setWeekMon((w) => addDays(w, -7));
@@ -432,19 +451,40 @@ export function Tours() {
     }
   }, [cityId, weekMon]);
 
-  // Save a stop (create or update)
-  const saveStop = useCallback(async (stop: TourStop) => {
-    if (!cityId) return;
-    saving.current = true;
-    try { await data.setTourStop(cityId, stop); } finally { saving.current = false; }
+  // Save only the changed fields of a stop, so two quick edits cannot overwrite each other
+  const saveStop = useCallback(async (id: string, fields: Partial<TourStop>) => {
+    if (cityId) await data.updateTourStop(cityId, id, fields);
   }, [cityId]);
 
   // Patch a field on a stop
   const patch = useCallback((stop: TourStop, field: keyof TourStop, val: string) => {
-    const updated = { ...stop, [field]: val };
-    if (field === "date") { updated.day = fmtDay(val); }
-    saveStop(updated);
+    const fields: Partial<TourStop> = { [field]: val };
+    if (field === "date") { fields.day = fmtDay(val); }
+    // The page does not show the eating time, so it moves with the delivery
+    if (field === "deliveryTime") { fields.eatingTime = eatingOf({ ...stop, deliveryTime: val, eatingTime: "" }); }
+    saveStop(stop.id, fields);
   }, [saveStop]);
+
+  // Give a stop, and the "same tour" stops below it, a driver ("internal|Ali", "" for nobody)
+  const assignDriver = async (dayStops: TourStop[], stop: TourStop, key: string) => {
+    const driverType = key.split("|", 1)[0] as TourStop["driverType"], driver = key.slice(key.indexOf("|") + 1);
+    await Promise.all(withSameTour(dayStops, stop).map((s) => saveStop(s.id, { driver, driverType })));
+  };
+
+  const addDriver = async (e: FormEvent) => {
+    e.preventDefault();
+    const name = newDriver.name.trim(), { type } = newDriver;
+    if (!cityId || !name) return;
+    setNewDriver({ name: "", type });
+    if (!drivers.some((d) => d.type === type && d.name.toLowerCase() === name.toLowerCase())) await data.addDriver(cityId, { name, type });
+  };
+
+  /** Drivers to pick from for a stop; just "Internal" / "External" as long as the list has no names. */
+  const choices = (type: DriverType, stop: TourStop) => {
+    const names = drivers.filter((d) => d.type === type).map((d) => d.name);
+    if (stop.driverType === type) names.push(stop.driver ?? "");
+    return [...new Set(names.length ? names : [""])].map((driver) => ({ driverType: type, driver }));
+  };
 
   // Add a new stop for a given date
   const addStop = useCallback(async (date: string) => {
@@ -459,28 +499,26 @@ export function Tours() {
     if (!cityId) return;
     const stop = stops.find((s) => s.id === id);
     // An automatic stop is only hidden, otherwise the next run would bring it back.
-    if (stop?.autoKey) await data.setTourStop(cityId, { ...stop, hidden: true });
+    if (stop?.autoKey) await saveStop(id, { hidden: true });
     else await data.deleteTourStop(cityId, id);
     setConfirmDelete(null);
-  }, [cityId, stops]);
+  }, [cityId, stops, saveStop]);
 
   // Move a stop up or down within its day
   const moveStop = useCallback(async (stop: TourStop, dir: "up" | "down") => {
-    if (!cityId) return;
     const dayStops = stops.filter((s) => s.date === stop.date).sort((a, b) => a.sortOrder - b.sortOrder);
     const idx = dayStops.findIndex((s) => s.id === stop.id);
     const swapIdx = dir === "up" ? idx - 1 : idx + 1;
     if (swapIdx < 0 || swapIdx >= dayStops.length) return;
     const other = dayStops[swapIdx];
     // Swap sortOrders
-    await data.setTourStop(cityId, { ...stop, sortOrder: other.sortOrder });
-    await data.setTourStop(cityId, { ...other, sortOrder: stop.sortOrder });
-  }, [cityId, stops]);
+    await Promise.all([saveStop(stop.id, { sortOrder: other.sortOrder }), saveStop(other.id, { sortOrder: stop.sortOrder })]);
+  }, [stops, saveStop]);
 
   // PDF downloads
   const downloadDriver = () => {
     const w = window.open("", "_blank");
-    if (w) { w.document.write(buildDriverHTML(stops, weekMon)); w.document.close(); }
+    if (w) { w.document.write(buildDriverHTML(stops, weekMon, pdfFor)); w.document.close(); }
   };
   const downloadKitchen = () => {
     const w = window.open("", "_blank");
@@ -491,7 +529,7 @@ export function Tours() {
   const weekDates = Array.from({ length: 6 }, (_, i) => addDays(weekMon, i));
 
   return (
-    <div className="mx-auto max-w-full space-y-4 pb-10">
+    <div data-wide className="mx-auto max-w-full space-y-4 pb-10">
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-xl font-semibold">Tour Planning</h1>
@@ -512,14 +550,33 @@ export function Tours() {
           Import plan
         </button>
 
-        {/* Downloads */}
         <button
-          onClick={downloadDriver}
-          className="flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted transition-colors"
+          onClick={() => setShowDrivers((v) => !v)}
+          className="flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-slate-100 transition-colors"
         >
-          <Truck className="h-3.5 w-3.5 text-blue-600" />
-          Driver PDF
+          <Users className="h-3.5 w-3.5 text-violet-700" />
+          Drivers
         </button>
+
+        {/* Downloads */}
+        <div className="flex">
+          <button
+            onClick={downloadDriver}
+            className="flex items-center gap-1.5 rounded-l-md border border-r-0 border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-slate-100 transition-colors"
+          >
+            <Truck className="h-3.5 w-3.5 text-blue-600" />
+            Driver PDF
+          </button>
+          <select
+            aria-label="Driver PDF for"
+            value={pdfFor?.key ?? ""}
+            onChange={(e) => setPdfKey(e.target.value)}
+            className="rounded-r-md border border-border bg-background px-2 text-xs font-medium"
+          >
+            <option value="">All drivers</option>
+            {shares.filter((d) => d.key).map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}
+          </select>
+        </div>
         <button
           onClick={downloadKitchen}
           className="flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted transition-colors"
@@ -565,11 +622,44 @@ export function Tours() {
         </div>
       )}
 
-      {/* Kitchen time reference */}
-      <div className="rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-xs text-green-800">
-        <strong>Kitchen time formula:</strong> Eating → Ready by (−2h15m) → Dispatch (−1h45m) → Leaving (−1h15m)
-        &nbsp;|&nbsp; <span className="font-mono">12:30 → 10:15 → 10:45 → 11:15</span>
-      </div>
+      {/* Driver list */}
+      {showDrivers && (
+        <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
+          {(["internal", "external"] as const).map((type) => (
+            <div key={type} className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="w-16 text-xs font-medium text-muted">{DRIVER_LABEL[type]}</span>
+              {drivers.filter((d) => d.type === type).map((d) => (
+                <span key={d.id} className={`flex items-center gap-1 rounded-full py-1 pl-3 pr-1.5 font-medium ${DRIVER_COLORS[type]}`}>
+                  {d.name}
+                  <button onClick={() => cityId && data.deleteDriver(cityId, d.id)} aria-label={`Remove ${d.name}`} className="rounded-full p-0.5 hover:bg-white">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              ))}
+              {!drivers.some((d) => d.type === type) && <span className="text-xs text-muted">No names yet</span>}
+            </div>
+          ))}
+          <form onSubmit={addDriver} className="flex flex-wrap items-center gap-2">
+            <input
+              aria-label="Driver name"
+              placeholder="Driver name"
+              value={newDriver.name}
+              onChange={(e) => setNewDriver((d) => ({ ...d, name: e.target.value }))}
+              className="h-9 w-56 rounded-lg border border-line px-3 text-sm outline-none focus:border-brand"
+            />
+            <select
+              aria-label="Internal or external"
+              value={newDriver.type}
+              onChange={(e) => setNewDriver((d) => ({ ...d, type: e.target.value as DriverType }))}
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-sm"
+            >
+              <option value="internal">Internal</option>
+              <option value="external">External</option>
+            </select>
+            <button disabled={!newDriver.name.trim()} className="h-9 rounded-lg bg-brand px-4 text-sm font-medium text-white disabled:opacity-50">Add driver</button>
+          </form>
+        </div>
+      )}
 
       {/* Daily table — one section per day */}
       {weekDates.map((date) => {
@@ -593,31 +683,30 @@ export function Tours() {
               <div className="px-4 py-3 text-xs text-muted italic">Nothing confirmed — click Add Stop to begin.</div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
+                <table className="w-full text-xs border-collapse [&_td]:border-line [&_td]:px-1.5 [&_th]:px-1.5">
                   <thead>
                     <tr className="bg-muted/40 text-muted text-left">
-                      <th className="px-2 py-1.5 w-8">#</th>
-                      <th className="px-2 py-1.5 w-32">TYPE</th>
-                      <th className="px-2 py-1.5 min-w-[180px]">CLIENT / ADDRESS</th>
-                      <th className="px-2 py-1.5 w-28">CITY</th>
-                      <th className="px-2 py-1.5 w-24">DISTANCE</th>
-                      <th className="px-2 py-1.5 w-28">DELIVERY TIME</th>
-                      <th className="px-2 py-1.5 w-24">EATING TIME</th>
-                      <th className="px-2 py-1.5 w-24 text-green-700">READY BY</th>
-                      <th className="px-2 py-1.5 w-24 text-green-700">DISPATCH</th>
-                      <th className="px-2 py-1.5 w-24 text-green-700">LEAVING</th>
-                      <th className="px-2 py-1.5 w-28">PICKUP</th>
-                      <th className="px-2 py-1.5 w-32">INVOICE</th>
-                      <th className="px-2 py-1.5 min-w-[160px]">NOTES</th>
+                      <th className="px-2 py-1.5 w-9 min-w-9">#</th>
+                      <th className="px-2 py-1.5 w-36 min-w-[104px]">TYPE</th>
+                      <th className="px-2 py-1.5 min-w-[146px]">CLIENT / ADDRESS</th>
+                      <th className="px-2 py-1.5 w-40 min-w-[138px]">CITY</th>
+                      <th className="px-2 py-1.5 w-40 min-w-[128px]">DRIVER</th>
+                      <th className="px-2 py-1.5 w-20 min-w-[74px]">DISTANCE</th>
+                      <th className="px-2 py-1.5 w-24 min-w-[92px]">DELIVERY TIME</th>
+                      <th className="px-2 py-1.5 w-16 text-green-700" title="2 h 15 min before the client eats">READY BY</th>
+                      <th className="px-2 py-1.5 w-40 min-w-[96px]">PICKUP</th>
+                      <th className="px-2 py-1.5 w-24 min-w-[82px]">INVOICE</th>
+                      <th className="px-2 py-1.5 min-w-[116px]">NOTES</th>
                       <th className="px-2 py-1.5 w-20"></th>
                     </tr>
                   </thead>
                   <tbody>
                     {dayStops.map((stop, idx) => {
-                      const kt = kitchenTimes(stop.eatingTime);
                       const typeBg = TYPE_COLORS[stop.type] ?? "#888";
+                      // Rows of one tour share a background, a stronger line starts the next tour
+                      const tourNo = dayStops.slice(0, idx + 1).filter((s) => !isSameTour(s)).length;
                       return (
-                        <tr key={stop.id} className={idx % 2 === 0 ? "bg-white" : "bg-slate-50"}>
+                        <tr key={stop.id} className={`${tourNo % 2 ? "bg-white" : "bg-slate-50"} ${idx && !isSameTour(stop) ? "border-t-2 border-slate-400" : ""}`}>
                           {/* Stop # */}
                           <td className="px-2 py-1 border-b border-border">
                             <EditCell value={stop.stopNum} onChange={(v) => patch(stop, "stopNum", v)} placeholder="1" className="text-center font-bold" />
@@ -646,11 +735,29 @@ export function Tours() {
                             <select
                               value={stop.city}
                               onChange={(e) => patch(stop, "city", e.target.value)}
-                              className="w-full text-xs rounded border-0 outline-none focus:ring-1 focus:ring-blue-300 bg-transparent font-semibold"
+                              className="w-full text-xl leading-tight rounded border-0 outline-none focus:ring-1 focus:ring-blue-300 bg-transparent font-extrabold"
                               style={{ color: stop.city === "Dortmund" ? "#1e40af" : "#b91c1c" }}
                             >
                               {[...new Set([...NRW_CITIES, stop.city])].map((c) => <option key={c} value={c}>{c}</option>)}
                             </select>
+                          </td>
+
+                          {/* Driver */}
+                          <td className="px-2 py-1 border-b border-border">
+                            <select
+                              aria-label={`Driver for ${stop.clientName}`}
+                              value={driverKey(stop)}
+                              onChange={(e) => assignDriver(dayStops, stop, e.target.value)}
+                              className={`w-full text-sm rounded px-1.5 py-1.5 border-0 outline-none focus:ring-1 focus:ring-blue-300 font-semibold ${DRIVER_COLORS[stop.driverType ?? ""]}`}
+                            >
+                              <option value="">No driver</option>
+                              {(["internal", "external"] as const).map((type) => (
+                                <optgroup key={type} label={DRIVER_LABEL[type]}>
+                                  {choices(type, stop).map((d) => <option key={driverKey(d)} value={driverKey(d)}>{driverName(d)}</option>)}
+                                </optgroup>
+                              ))}
+                            </select>
+                            {stop.driver && stop.driverType && <div className="px-1.5 text-[10px] text-muted">{DRIVER_LABEL[stop.driverType]}</div>}
                           </td>
 
                           {/* Distance */}
@@ -663,24 +770,17 @@ export function Tours() {
                             <EditCell value={stop.deliveryTime} onChange={(v) => patch(stop, "deliveryTime", v)} placeholder="11:00–11:30" className="text-center font-bold" />
                           </td>
 
-                          {/* Eating Time */}
-                          <td className="px-2 py-1 border-b border-border">
-                            <EditCell value={stop.eatingTime} onChange={(v) => patch(stop, "eatingTime", v)} placeholder="12:30" className="text-center font-bold" />
-                          </td>
-
-                          {/* Kitchen times (read-only, computed) */}
-                          <td className="px-2 py-1 border-b border-border text-center font-bold text-green-700">{kt.readyBy || "—"}</td>
-                          <td className="px-2 py-1 border-b border-border text-center font-bold text-green-700">{kt.dispatch || "—"}</td>
-                          <td className="px-2 py-1 border-b border-border text-center font-bold text-green-700">{kt.leaving || "—"}</td>
+                          {/* Ready by (read-only, computed) */}
+                          <td className="px-2 py-1 border-b border-border text-center font-bold text-green-700">{kitchenTimes(eatingOf(stop)).readyBy || "—"}</td>
 
                           {/* Pickup */}
                           <td className="px-2 py-1 border-b border-border">
-                            <EditCell value={stop.pickup} onChange={(v) => patch(stop, "pickup", v)} placeholder="Thu 10.12" className="text-center" />
+                            <EditCell value={stop.pickup} onChange={(v) => patch(stop, "pickup", v)} placeholder="Thu 10.12" multiline className="text-center field-sizing-content" />
                           </td>
 
                           {/* Invoice */}
                           <td className="px-2 py-1 border-b border-border">
-                            <EditCell value={stop.invoiceAmount} onChange={(v) => patch(stop, "invoiceAmount", v)} placeholder="150 € + VAT" className="font-bold text-green-700" />
+                            <EditCell value={stop.invoiceAmount} onChange={(v) => patch(stop, "invoiceAmount", v)} placeholder="150 € + VAT" className={stop.driverType === "internal" ? "text-muted line-through" : "font-bold text-green-700"} />
                           </td>
 
                           {/* Notes */}
@@ -731,19 +831,23 @@ export function Tours() {
       })}
 
       {/* Week total */}
-      {stops.length > 0 && (() => {
-        const pricedStops = stops.filter((s) => s.invoiceAmount && !["SAME TOUR", "TO AGREE", "—", ""].includes(s.invoiceAmount));
-        const totalEur = pricedStops.reduce((sum, s) => {
-          const m = s.invoiceAmount.match(/(\d+)/);
-          return sum + (m ? parseInt(m[1]) : 0);
-        }, 0);
-        return (
-          <div className="rounded-xl bg-slate-900 text-white px-5 py-3 flex items-center justify-between text-sm font-bold">
+      {stops.length > 0 && (
+        <div className="rounded-xl bg-slate-900 text-white px-5 py-3 text-sm font-bold">
+          <div className="flex items-center justify-between">
             <span>Week total — {stops.length} stop{stops.length !== 1 ? "s" : ""} across {weekDates.filter((d) => stops.some((s) => s.date === d)).length} days</span>
-            <span>{totalEur} € + VAT</span>
+            <span>{shares.reduce((sum, d) => sum + d.euros, 0)} € + VAT</span>
           </div>
-        );
-      })()}
+          {shares.some((d) => d.key) && (
+            <div className="mt-2 flex flex-wrap gap-2 text-xs">
+              {shares.map((d) => (
+                <span key={d.key} className={`rounded-full px-3 py-1 ${DRIVER_COLORS[d.type]}`}>
+                  {d.name || "No driver"}: {d.stops} stop{d.stops !== 1 ? "s" : ""}{d.type !== "internal" && `, ${d.euros} €`}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

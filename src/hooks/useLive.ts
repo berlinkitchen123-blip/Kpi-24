@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { data } from "@/lib/data";
 import { DEFAULT_CONFIG } from "@/lib/data/types";
 import { computeKpi, lastMonths, monthRange } from "@/lib/kpi";
-import type { Budget, CateringEvent, CityConfig, Employee, Expense, KpiSnapshot, MeterReading, Revenue, SyncState, Task, TourStop, UtilityItem } from "@/types";
+import type { Budget, CateringEvent, CityConfig, Driver, Employee, Expense, KpiSnapshot, MeterReading, Revenue, SyncState, Task, TourStop, UtilityItem } from "@/types";
 import { useAuth } from "./useAuth";
 
 export function useTasks(cityId: string | null) {
@@ -164,4 +164,14 @@ export function useTourStops(weekMonday: string) {
     return data.subscribeTourStops(cityId, weekMonday, setStops);
   }, [cityId, weekMonday]);
   return stops;
+}
+
+export function useDrivers() {
+  const { cityId } = useAuth();
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  useEffect(() => {
+    if (!cityId) return;
+    return data.subscribeDrivers(cityId, setDrivers);
+  }, [cityId]);
+  return drivers;
 }

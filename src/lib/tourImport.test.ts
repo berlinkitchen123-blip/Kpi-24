@@ -33,6 +33,12 @@ describe("mergePlan", () => {
     expect(mergePlan(plan([]), [saved(stop({ date: "2027-01-12" }))]).remove).toEqual([]);
   });
 
+  it("keeps the driver on an updated stop, and a driver alone does not keep a cancelled one", () => {
+    const mine = saved(stop(), { driverType: "internal", driver: "Own" });
+    expect(mergePlan(plan([stop({ notes: "42 portions" })]), [mine]).save[0]).toMatchObject({ notes: "42 portions", driverType: "internal", driver: "Own" });
+    expect(mergePlan(plan([]), [mine]).remove).toEqual(["dl_1"]);
+  });
+
   it("leaves rows typed by hand alone and does not add the same stop twice", () => {
     const mine = { ...stop({ autoKey: undefined, clientName: "client a", invoiceAmount: "99" }), id: "mine", updatedAt: "" };
     expect(mergePlan(plan([stop()]), [mine])).toMatchObject({ save: [], remove: [], kept: 1 });
