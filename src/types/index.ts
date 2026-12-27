@@ -185,6 +185,15 @@ export interface CategoryKpi {
 
 export type StopType = "DELIVERY" | "DELIVERY SETUP" | "TESTING" | "PICKUP ONLY";
 
+export type DriverType = "internal" | "external";
+
+/** cities/{cityId}/drivers/{id} — who can be picked on the tour plan */
+export interface Driver {
+  id: string;
+  name: string;
+  type: DriverType; // internal = own staff, external = invoices every tour
+}
+
 /** cities/{cityId}/tourStops/{id} — one row in the weekly driver charge sheet */
 export interface TourStop {
   id: string;
@@ -204,6 +213,8 @@ export interface TourStop {
   notes: string;
   sortOrder: number;
   updatedAt: string;
+  driverType?: DriverType | "";  // empty while nobody is assigned
+  driver?: string;               // name, if given; kept with the stop, so past weeks stay right when the list changes
   autoKey?: string;          // set on stops filled in by scripts/tour-plan.mjs
   auto?: Partial<TourStop>;  // the values it last filled in, so edits made by hand can be told apart
   hidden?: boolean;          // an automatic stop deleted by hand; kept so the next run does not bring it back

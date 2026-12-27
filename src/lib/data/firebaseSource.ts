@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import { fb } from "@/lib/firebase/config";
 import { blobToDataUrl } from "@/lib/image";
-import type { Budget, CateringEvent, City, Employee, Expense, MeterReading, Revenue, Task, TourStop, UtilityItem, DayEntry } from "@/types";
+import type { Budget, CateringEvent, City, Driver, Employee, Expense, MeterReading, Revenue, Task, TourStop, UtilityItem, DayEntry } from "@/types";
 import { DEFAULT_CONFIG, type DataSource } from "./types";
 
 const iso = (v: unknown): string | null =>
@@ -224,7 +224,21 @@ export const firebaseSource: DataSource = {
     const r = await addDoc(collection(fb().db, "cities", cityId, "tourStops"), { ...stop, updatedAt: new Date().toISOString() });
     return r.id;
   },
+  async updateTourStop(cityId, id, patch) {
+    await updateDoc(doc(fb().db, "cities", cityId, "tourStops", id), { ...patch, updatedAt: new Date().toISOString() });
+  },
   async deleteTourStop(cityId, id) {
     await deleteDoc(doc(fb().db, "cities", cityId, "tourStops", id));
+  },
+
+  subscribeDrivers(cityId, cb) {
+    const q = query(collection(fb().db, "cities", cityId, "drivers"), orderBy("name"));
+    return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as Driver), id: d.id }))));
+  },
+  async addDriver(cityId, d) {
+    await addDoc(collection(fb().db, "cities", cityId, "drivers"), d);
+  },
+  async deleteDriver(cityId, id) {
+    await deleteDoc(doc(fb().db, "cities", cityId, "drivers", id));
   },
 };
