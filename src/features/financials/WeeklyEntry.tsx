@@ -15,7 +15,7 @@ import type { DayEntry } from "@/types";
 
 const PACK_RATE = 0.03;
 
-type FormState = Omit<DayEntry, "id" | "updatedAt">;
+type FormState = Omit<DayEntry, "id" | "updatedAt" | "deliveryAuto">;
 
 function emptyForm(): FormState {
   return {

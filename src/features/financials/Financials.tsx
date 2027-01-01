@@ -9,11 +9,8 @@ import { Card } from "@/components/ui";
 import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees, useAllExpenses } from "@/hooks/useLive";
 import { cn, fmtEur, fmtPct } from "@/lib/format";
 import { weekMonday } from "@/lib/kpi";
+import { periodLogistics } from "@/lib/logistics";
 import type { CateringEvent, DayEntry, Expense, UtilityItem } from "@/types";
-
-// Logistics subcategories → Total Delivery vs Other Logistics
-const DELIVERY_SUBS = ["Vehicle lease", "Vehicle rental", "3rd-party delivery"];
-
 
 type Period = "weekly" | "monthly" | "yearly";
 const PACK_RATE = 0.03;
@@ -53,10 +50,10 @@ function sumDays(
   from: string,
   to: string,
 ) {
-  // lunchDelivery = fuel + logistics invoices (from DayEntry + Expenses)
+  // lunchDelivery + logisticsCost = typed in Daily Entry or from the logistics invoices, see periodLogistics
   // cateringDelivery = from CateringEvents (always separate, never stored in DayEntry)
   const s = { lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0, lunchFoodCost: 0, cateringFoodCost: 0, marketingFoodCost: 0, waste: 0, lunchDelivery: 0, cateringDelivery: 0, logisticsCost: 0, marketingLogisticsCost: 0, kitchenStaffCost: 0, utilitiesRent: 0, marketingCost: 0, lunchMeals: 0, cateringEventCount: 0 };
-  // Sum DayEntry fields — totalDelivery in DayEntry maps to lunchDelivery here
+  // Sum DayEntry fields
   days.forEach((d) => {
     s.lunchRevenue          += v((d as unknown as Record<string,number>).lunchRevenue);
     s.cateringRevenue       += v((d as unknown as Record<string,number>).cateringRevenue);
@@ -65,8 +62,6 @@ function sumDays(
     s.cateringFoodCost      += v((d as unknown as Record<string,number>).cateringFoodCost);
     s.marketingFoodCost     += v((d as unknown as Record<string,number>).marketingFoodCost);
     s.waste                 += v((d as unknown as Record<string,number>).waste);
-    s.lunchDelivery         += v((d as unknown as Record<string,number>).totalDelivery); // DayEntry.totalDelivery = lunch only
-    s.logisticsCost         += v((d as unknown as Record<string,number>).logisticsCost);
     s.marketingLogisticsCost+= v((d as unknown as Record<string,number>).marketingLogisticsCost);
     // kitchenStaffCost + utilitiesRent: always computed from employee/utility tables below — never from DayEntry
     s.marketingCost         += v((d as unknown as Record<string,number>).marketingCost);
@@ -82,15 +77,7 @@ function sumDays(
   s.cateringDelivery   = Math.round(catDel * 100) / 100;
   s.cateringEventCount = catEvents.length;
 
-  // Lunch delivery from Expenses (fuel + logistics invoices) — fills if not already in DayEntry
-  const rangeExp = expenses.filter((e) => e.date >= from && e.date <= to);
-  const fuelTotal   = rangeExp.filter((e) => e.category === "fuel").reduce((acc, e) => acc + e.amount, 0);
-  const logDelivery = rangeExp.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + e.amount, 0);
-  const logOther    = rangeExp.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory)).reduce((acc, e) => acc + e.amount, 0);
-  // Lunch delivery from expenses = invoice total − catering's share − marketing logistics (same logic as Daily Entry auto-fill)
-  if (s.lunchDelivery === 0 && (fuelTotal + logDelivery) > 0)
-    s.lunchDelivery = Math.max(0, Math.round((fuelTotal + logDelivery - s.cateringDelivery - s.marketingLogisticsCost) * 100) / 100);
-  if (s.logisticsCost === 0 && logOther > 0) s.logisticsCost = Math.round(logOther * 100) / 100;
+  Object.assign(s, periodLogistics(days, catEvents, expenses.filter((e) => e.date >= from && e.date <= to)));
 
   // Utilities: always computed from utility table — never from DayEntry.
   // Each item only applies from its own createdAt month onwards, prorated by Mon–Fri days.
