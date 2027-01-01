@@ -12,12 +12,13 @@ import { useDayEntries, useCateringEvents, useUtilityItems, useEmployees, useExp
 import { data } from "@/lib/data";
 import { fmtEur, fmtPct, todayIso } from "@/lib/format";
 import { weekMonday } from "@/lib/kpi";
+import { logisticsInvoices, lunchDelivery, typedDelivery } from "@/lib/logistics";
 import type { DayEntry } from "@/types";
 
 const PACK_RATE = 0.03;
 const p = (s: string | number) => parseFloat(String(s).replace(",", ".")) || 0;
 
-type Form = Omit<DayEntry, "id" | "updatedAt">;
+type Form = Omit<DayEntry, "id" | "updatedAt" | "deliveryAuto">;
 const empty = (): Form => ({
   lunchRevenue: 0, cateringRevenue: 0, otherRevenue: 0,
   lunchFoodCost: 0, cateringFoodCost: 0, marketingFoodCost: 0, waste: 0,
@@ -104,20 +105,7 @@ export function DailyEntry() {
   // Auto-fetch catering data for this day from Catering Log
   // Fetch expenses for today only — to show 3rd-party logistics invoices
   const recentExpenses = useExpenses(date, date);
-  const DELIVERY_SUBS = ["Vehicle lease", "Vehicle rental", "3rd-party delivery"];
-  const autoDelivery = useMemo(() => {
-    const todayExps = recentExpenses ?? [];
-    const ldLines = todayExps.filter((e) => e.category === "logistics" && DELIVERY_SUBS.includes(e.subcategory));
-    const loLines = todayExps.filter((e) => e.category === "logistics" && !DELIVERY_SUBS.includes(e.subcategory));
-    const ld = ldLines.reduce((s, e) => s + e.amount, 0);
-    const lo = loLines.reduce((s, e) => s + e.amount, 0);
-    return {
-      totalDelivery: Math.round(ld * 100) / 100,
-      logisticsCost: Math.round(lo * 100) / 100,
-      ldLines,
-      loLines,
-    };
-  }, [recentExpenses]); // eslint-disable-line react-hooks/exhaustive-deps
+  const invoices = useMemo(() => logisticsInvoices(recentExpenses ?? []), [recentExpenses]);
 
   const catMonth = date.slice(0, 7);
   const cateringEvents = useCateringEvents([catMonth]);
@@ -135,15 +123,10 @@ export function DailyEntry() {
   useEffect(() => {
     const saved = dayData?.[date];
     if (saved) {
-      setForm({ lunchRevenue: saved.lunchRevenue, cateringRevenue: saved.cateringRevenue, otherRevenue: saved.otherRevenue, lunchFoodCost: saved.lunchFoodCost, cateringFoodCost: saved.cateringFoodCost, marketingFoodCost: saved.marketingFoodCost || 0, waste: saved.waste, totalDelivery: saved.totalDelivery, logisticsCost: saved.logisticsCost, marketingLogisticsCost: saved.marketingLogisticsCost || 0, kitchenStaffCost: saved.kitchenStaffCost, utilitiesRent: saved.utilitiesRent, marketingCost: saved.marketingCost, lunchMeals: saved.lunchMeals });
+      setForm({ lunchRevenue: saved.lunchRevenue, cateringRevenue: saved.cateringRevenue, otherRevenue: saved.otherRevenue, lunchFoodCost: saved.lunchFoodCost, cateringFoodCost: saved.cateringFoodCost, marketingFoodCost: saved.marketingFoodCost || 0, waste: saved.waste, totalDelivery: typedDelivery(saved), logisticsCost: saved.logisticsCost, marketingLogisticsCost: saved.marketingLogisticsCost || 0, kitchenStaffCost: saved.kitchenStaffCost, utilitiesRent: saved.utilitiesRent, marketingCost: saved.marketingCost, lunchMeals: saved.lunchMeals });
     } else {
       // No saved entry — pre-fill recurring fields from month/week
       const f = empty();
-      // Lunch delivery = external logistics invoices − catering share
-      const externalAmt = (autoDelivery.ldLines ?? []).reduce((s, e) => s + e.amount, 0);
-      if (externalAmt > 0)
-        f.totalDelivery = Math.max(0, Math.round((externalAmt - catDelivery) * 100) / 100);
-      if (autoDelivery.logisticsCost > 0) f.logisticsCost = autoDelivery.logisticsCost;
       if (autoUtilities) f.utilitiesRent = autoUtilities.value;
       if (autoStaffFromEmployees) f.kitchenStaffCost = autoStaffFromEmployees.value;
       else if (autoStaff) f.kitchenStaffCost = autoStaff.value;
@@ -155,27 +138,31 @@ export function DailyEntry() {
   const set = (k: keyof Form, val: string) => {
     setForm((f) => {
       const updated = { ...f, [k]: p(val) };
-      // When marketing logistics changes, re-derive lunch delivery from invoice − catering − marketing
-      if (k === "marketingLogisticsCost") {
-        const invoiceTotal = autoDelivery.totalDelivery;
-        if (invoiceTotal > 0) {
-          updated.totalDelivery = Math.max(0, Math.round((invoiceTotal - catDelivery - updated.marketingLogisticsCost) * 100) / 100);
-        }
-      }
+      // When marketing logistics changes, lunch delivery is invoices − catering − marketing again
+      if (k === "marketingLogisticsCost" && invoices.deliveryTotal > 0) updated.totalDelivery = 0;
       return updated;
     });
     setDirty(true);
   };
 
+  // An empty delivery field follows the invoices, so a partner's invoice that comes in later still counts
+  const autoDelivery = lunchDelivery(invoices.deliveryTotal, catDelivery, form.marketingLogisticsCost);
+  const filled: Form = { ...form, totalDelivery: form.totalDelivery || autoDelivery, logisticsCost: form.logisticsCost || invoices.otherTotal };
+  const invoiceSum = [
+    `Invoices ${fmtEur(invoices.deliveryTotal)}`,
+    ...dayCatering.filter((e) => e.deliveryCost > 0).map((e) => `${e.client} ${fmtEur(e.deliveryCost)}`),
+    ...(form.marketingLogisticsCost > 0 ? [`marketing ${fmtEur(form.marketingLogisticsCost)}`] : []),
+  ].join(" − ") + ` = ${fmtEur(autoDelivery)} lunch`;
+
   const save = async () => {
     if (!cityId) return;
     setSaving(true);
-    await data.setDayEntry(cityId, date, form);
+    await data.setDayEntry(cityId, date, { ...filled, deliveryAuto: !form.totalDelivery });
     setSaving(false); setDirty(false);
     toast(`${date} saved → Financials RS updated`);
   };
 
-  const { totalRev, totalCOGS, gm, packPay, cm1, cm2 } = calc(form, catRevenue, catFC, catDelivery);
+  const { totalRev, totalCOGS, gm, packPay, cm1, cm2 } = calc(filled, catRevenue, catFC, catDelivery);
   const fcPct = (totalRev + form.marketingCost) > 0 ? totalCOGS / (totalRev + form.marketingCost) : 0;
   const pct = (a: number, b: number) => b > 0 ? fmtPct((a / b) * 100) : "–";
   const isToday = false; // future dates allowed
@@ -268,19 +255,20 @@ export function DailyEntry() {
           <Field label="Lunch Delivery (€)">
             <div className="space-y-1">
               <Input className="bg-yellow-50 border-yellow-300 focus:border-brand" inputMode="decimal"
-                disabled={!isManager} placeholder="0"
+                disabled={!isManager} placeholder={String(autoDelivery)}
                 value={form.totalDelivery > 0 ? String(form.totalDelivery) : ""}
                 onChange={(e) => set("totalDelivery", e.target.value)} />
-              {autoDelivery.ldLines?.map((e) => (
+              {invoices.delivery.map((e) => (
                 <p key={e.id} className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
                   🚚 {e.supplier || e.subcategory} — {fmtEur(e.amount)} ({e.subcategory})
                 </p>
               ))}
-              {catDelivery > 0 && autoDelivery.totalDelivery > 0 && (
+              {invoices.deliveryTotal > 0 && (
                 <p className="text-[11px] text-orange-700 bg-orange-50 rounded px-2 py-0.5">
-                  Invoice {fmtEur(autoDelivery.totalDelivery)} −{" "}
-                  {dayCatering.filter(e => e.deliveryCost > 0).map(e => `${e.client} ${fmtEur(e.deliveryCost)}`).join(" + ")}{" "}
-                  = {fmtEur(Math.max(0, autoDelivery.totalDelivery - catDelivery))} lunch
+                  {invoiceSum} {form.totalDelivery === 0 && "(automatic)"}
+                  {isManager && form.totalDelivery > 0 && form.totalDelivery !== autoDelivery && (
+                    <button type="button" className="ml-1 font-semibold underline" onClick={() => set("totalDelivery", "0")}>Use {fmtEur(autoDelivery)}</button>
+                  )}
                 </p>
               )}
             </div>
@@ -295,11 +283,11 @@ export function DailyEntry() {
           <Field label="Other Logistics (€)">
             <div className="space-y-1">
               <Input className="bg-yellow-50 border-yellow-300 focus:border-brand" inputMode="decimal"
-                disabled={!isManager} placeholder="0"
+                disabled={!isManager} placeholder={String(invoices.otherTotal)}
                 value={form.logisticsCost > 0 ? String(form.logisticsCost) : ""}
                 onChange={(e) => set("logisticsCost", e.target.value)} />
               {/* Other logistics invoice lines */}
-              {autoDelivery.loLines?.map((e) => (
+              {invoices.other.map((e) => (
                 <p key={e.id} className="text-[11px] text-green-700 bg-green-50 rounded px-2 py-0.5">
                   📄 {e.supplier || e.subcategory} — {fmtEur(e.amount)} ({e.subcategory})
                 </p>
@@ -348,10 +336,8 @@ export function DailyEntry() {
                 disabled={!isManager} placeholder="0"
                 value={form.marketingLogisticsCost > 0 ? String(form.marketingLogisticsCost) : ""}
                 onChange={(e) => set("marketingLogisticsCost", e.target.value)} />
-              {form.marketingLogisticsCost > 0 && autoDelivery.totalDelivery > 0 && (
-                <p className="text-[11px] text-orange-700 bg-orange-50 rounded px-2 py-0.5">
-                  Invoice {fmtEur(autoDelivery.totalDelivery)} − catering {fmtEur(catDelivery)} − marketing {fmtEur(form.marketingLogisticsCost)} = {fmtEur(Math.max(0, autoDelivery.totalDelivery - catDelivery - form.marketingLogisticsCost))} lunch
-                </p>
+              {form.marketingLogisticsCost > 0 && invoices.deliveryTotal > 0 && (
+                <p className="text-[11px] text-orange-700 bg-orange-50 rounded px-2 py-0.5">{invoiceSum}</p>
               )}
             </div>
           </Field>

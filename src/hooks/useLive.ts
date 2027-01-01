@@ -166,12 +166,13 @@ export function useTourStops(weekMonday: string) {
   return stops;
 }
 
+/** Internal drivers and logistics partners. Staff may not read the list. */
 export function useDrivers() {
-  const { cityId } = useAuth();
+  const { cityId, role } = useAuth();
   const [drivers, setDrivers] = useState<Driver[]>([]);
   useEffect(() => {
-    if (!cityId) return;
+    if (!cityId || role === "staff") return;
     return data.subscribeDrivers(cityId, setDrivers);
-  }, [cityId]);
+  }, [cityId, role]);
   return drivers;
 }

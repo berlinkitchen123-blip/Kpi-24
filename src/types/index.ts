@@ -134,7 +134,8 @@ export interface DayEntry {
   marketingFoodCost: number;  // food cost for marketing events
   waste: number;
   // ---- OPERATIONAL ----
-  totalDelivery: number;      // lunch + catering delivery combined
+  totalDelivery: number;      // lunch delivery (catering delivery comes from the catering log)
+  deliveryAuto?: boolean;     // totalDelivery was not typed: it follows the logistics invoices, also later ones
   logisticsCost: number;      // other logistics (tolls, repairs, etc.)
   marketingLogisticsCost: number; // delivery/logistics for marketing
   kitchenStaffCost: number;
@@ -187,11 +188,11 @@ export type StopType = "DELIVERY" | "DELIVERY SETUP" | "TESTING" | "PICKUP ONLY"
 
 export type DriverType = "internal" | "external";
 
-/** cities/{cityId}/drivers/{id} — who can be picked on the tour plan */
+/** cities/{cityId}/drivers/{id} — internal drivers and logistics partners, for the tour plan and logistics expenses */
 export interface Driver {
   id: string;
   name: string;
-  type: DriverType; // internal = own staff, external = invoices every tour
+  type: DriverType; // internal = own staff, external = logistics partner, invoices every tour
 }
 
 /** cities/{cityId}/tourStops/{id} — one row in the weekly driver charge sheet */

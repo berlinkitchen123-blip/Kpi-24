@@ -1,7 +1,8 @@
 /**
  * Tour Planning — weekly driver charge sheet.
  * Every cell is editable; changes auto-save to Firestore.
- * Every stop gets an internal or external driver; only external tours are invoiced.
+ * Every stop gets an internal driver or a logistics partner. All partners are calculated alike:
+ * the price stands on the first stop of a tour, internal tours are not invoiced.
  * Two PDF downloads: Driver (all or one driver) and Kitchen (with the ready-by time).
  */
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
@@ -59,6 +60,9 @@ const TYPE_COLORS: Record<StopType, string> = {
   "TESTING": "#3b82f6",
   "PICKUP ONLY": "#6b7280",
 };
+
+const DRIVER_GROUP: Record<DriverType, string> = { internal: "Internal drivers", external: "Logistics partners" };
+const NEW_PARTNER = "+";
 
 const DRIVER_COLORS: Record<DriverType | "", string> = {
   internal: "bg-emerald-100 text-emerald-900",
@@ -391,6 +395,7 @@ export function Tours() {
   const [newDriver, setNewDriver] = useState<{ name: string; type: DriverType }>({ name: "", type: "internal" });
   const shares = useMemo(() => byDriver(stops), [stops]);
   const [pdfKey, setPdfKey] = useState("");
+  const [naming, setNaming] = useState<string | null>(null); // stopId whose new partner is being typed
   const pdfFor = shares.find((d) => d.key && d.key === pdfKey); // back to all drivers when this one has no stop in the week
 
   // Navigate weeks
@@ -440,16 +445,29 @@ export function Tours() {
 
   // Give a stop, and the "same tour" stops below it, a driver ("internal|Ali", "" for nobody)
   const assignDriver = async (dayStops: TourStop[], stop: TourStop, key: string) => {
+    if (key === NEW_PARTNER) return setNaming(stop.id);
     const driverType = key.split("|", 1)[0] as TourStop["driverType"], driver = key.slice(key.indexOf("|") + 1);
     await Promise.all(withSameTour(dayStops, stop).map((s) => saveStop(s.id, { driver, driverType })));
   };
 
-  const addDriver = async (e: FormEvent) => {
+  /** Adds a name to the list unless it is there already, and returns it as it is written there. */
+  const saveDriver = (type: DriverType, typed: string) => {
+    const name = typed.trim();
+    const known = drivers.find((d) => d.type === type && d.name.toLowerCase() === name.toLowerCase());
+    if (cityId && name && !known) void data.addDriver(cityId, { name, type });
+    return known?.name ?? name;
+  };
+
+  const addDriver = (e: FormEvent) => {
     e.preventDefault();
-    const name = newDriver.name.trim(), { type } = newDriver;
-    if (!cityId || !name) return;
-    setNewDriver({ name: "", type });
-    if (!drivers.some((d) => d.type === type && d.name.toLowerCase() === name.toLowerCase())) await data.addDriver(cityId, { name, type });
+    saveDriver(newDriver.type, newDriver.name);
+    setNewDriver((d) => ({ ...d, name: "" }));
+  };
+
+  const addPartner = (dayStops: TourStop[], stop: TourStop, typed: string) => {
+    setNaming(null);
+    const name = saveDriver("external", typed);
+    if (name) void assignDriver(dayStops, stop, driverKey({ driverType: "external", driver: name }));
   };
 
   /** Drivers to pick from for a stop; just "Internal" / "External" as long as the list has no names. */
@@ -528,7 +546,7 @@ export function Tours() {
           className="flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-slate-100 transition-colors"
         >
           <Users className="h-3.5 w-3.5 text-violet-700" />
-          Drivers
+          Drivers &amp; partners
         </button>
 
         {/* Downloads */}
@@ -600,7 +618,7 @@ export function Tours() {
         <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
           {(["internal", "external"] as const).map((type) => (
             <div key={type} className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="w-16 text-xs font-medium text-muted">{DRIVER_LABEL[type]}</span>
+              <span className="w-28 text-xs font-medium text-muted">{DRIVER_GROUP[type]}</span>
               {drivers.filter((d) => d.type === type).map((d) => (
                 <span key={d.id} className={`flex items-center gap-1 rounded-full py-1 pl-3 pr-1.5 font-medium ${DRIVER_COLORS[type]}`}>
                   {d.name}
@@ -614,8 +632,8 @@ export function Tours() {
           ))}
           <form onSubmit={addDriver} className="flex flex-wrap items-center gap-2">
             <input
-              aria-label="Driver name"
-              placeholder="Driver name"
+              aria-label="Name"
+              placeholder="Name"
               value={newDriver.name}
               onChange={(e) => setNewDriver((d) => ({ ...d, name: e.target.value }))}
               className="h-9 w-56 rounded-lg border border-line px-3 text-sm outline-none focus:border-brand"
@@ -626,10 +644,10 @@ export function Tours() {
               onChange={(e) => setNewDriver((d) => ({ ...d, type: e.target.value as DriverType }))}
               className="h-9 rounded-lg border border-line bg-surface px-2 text-sm"
             >
-              <option value="internal">Internal</option>
-              <option value="external">External</option>
+              <option value="internal">Internal driver</option>
+              <option value="external">Logistics partner</option>
             </select>
-            <button disabled={!newDriver.name.trim()} className="h-9 rounded-lg bg-brand px-4 text-sm font-medium text-white disabled:opacity-50">Add driver</button>
+            <button disabled={!newDriver.name.trim()} className="h-9 rounded-lg bg-brand px-4 text-sm font-medium text-white disabled:opacity-50">Add</button>
           </form>
         </div>
       )}
@@ -660,14 +678,14 @@ export function Tours() {
                   <thead>
                     <tr className="bg-muted/40 text-muted text-left">
                       <th className="px-2 py-1.5 w-9 min-w-9">#</th>
-                      <th className="px-2 py-1.5 w-36 min-w-[104px]">TYPE</th>
-                      <th className="px-2 py-1.5 min-w-[146px]">CLIENT / ADDRESS</th>
-                      <th className="px-2 py-1.5 w-40 min-w-[138px]">CITY</th>
-                      <th className="px-2 py-1.5 w-40 min-w-[128px]">DRIVER</th>
+                      <th className="px-2 py-1.5 w-36 min-w-[96px]">TYPE</th>
+                      <th className="px-2 py-1.5 min-w-[144px]">CLIENT / ADDRESS</th>
+                      <th className="px-2 py-1.5 w-40 min-w-[134px]">CITY</th>
+                      <th className="px-2 py-1.5 w-44 min-w-[146px]">DRIVER</th>
                       <th className="px-2 py-1.5 w-20 min-w-[74px]">DISTANCE</th>
                       <th className="px-2 py-1.5 w-24 min-w-[92px]">DELIVERY TIME</th>
                       <th className="px-2 py-1.5 w-16 text-green-700" title="2 h 15 min before the client eats">READY BY</th>
-                      <th className="px-2 py-1.5 w-40 min-w-[96px]">PICKUP</th>
+                      <th className="px-2 py-1.5 w-40 min-w-[92px]">PICKUP</th>
                       <th className="px-2 py-1.5 w-24 min-w-[82px]">INVOICE</th>
                       <th className="px-2 py-1.5 min-w-[116px]">NOTES</th>
                       <th className="px-2 py-1.5 w-20"></th>
@@ -717,19 +735,32 @@ export function Tours() {
 
                           {/* Driver */}
                           <td className="px-2 py-1 border-b border-border">
-                            <select
+                            {naming === stop.id ? (
+                              <input
+                                autoFocus
+                                aria-label="New logistics partner"
+                                placeholder="Partner name"
+                                onBlur={(e) => addPartner(dayStops, stop, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") e.currentTarget.value = "";
+                                  if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+                                }}
+                                className="w-full rounded border border-violet-400 px-1.5 py-1.5 text-sm font-semibold outline-none"
+                              />
+                            ) : <select
                               aria-label={`Driver for ${stop.clientName}`}
                               value={driverKey(stop)}
                               onChange={(e) => assignDriver(dayStops, stop, e.target.value)}
-                              className={`w-full text-sm rounded px-1.5 py-1.5 border-0 outline-none focus:ring-1 focus:ring-blue-300 font-semibold ${DRIVER_COLORS[stop.driverType ?? ""]}`}
+                              className={`w-full text-[13px] rounded px-1.5 py-1.5 border-0 outline-none focus:ring-1 focus:ring-blue-300 font-semibold ${DRIVER_COLORS[stop.driverType ?? ""]}`}
                             >
                               <option value="">No driver</option>
                               {(["internal", "external"] as const).map((type) => (
-                                <optgroup key={type} label={DRIVER_LABEL[type]}>
+                                <optgroup key={type} label={DRIVER_GROUP[type]}>
                                   {choices(type, stop).map((d) => <option key={driverKey(d)} value={driverKey(d)}>{driverName(d)}</option>)}
                                 </optgroup>
                               ))}
-                            </select>
+                              <option value={NEW_PARTNER}>+ New partner…</option>
+                            </select>}
                             {stop.driver && stop.driverType && <div className="px-1.5 text-[10px] text-muted">{DRIVER_LABEL[stop.driverType]}</div>}
                           </td>
 

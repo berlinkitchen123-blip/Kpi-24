@@ -3,10 +3,11 @@ import { Camera, FileText, Loader2, X } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { Field, Segmented } from "@/components/overlay";
 import { useAuth } from "@/hooks/useAuth";
-import { useConfig } from "@/hooks/useLive";
+import { useConfig, useDrivers } from "@/hooks/useLive";
 import { data } from "@/lib/data";
 import { cn, fmtEur, todayIso } from "@/lib/format";
 import { compressReceipt } from "@/lib/image";
+import { PARTNER_TYPE } from "@/lib/logistics";
 import { EXPENSE_CATEGORIES, type CategoryId, type Expense, type NewExpense, type PaymentMethod } from "@/types";
 
 export const VEHICLES = [
@@ -51,6 +52,7 @@ export interface ExpenseFormProps {
 export function ExpenseForm({ initial, suppliers, submitLabel, onSubmit }: ExpenseFormProps) {
   const { user, cityId, role } = useAuth();
   const { approvalLimit } = useConfig();
+  const partners = useDrivers().filter((d) => d.type === "external");
   const [amount, setAmount] = useState(initial ? String(initial.amount).replace(".", ",") : "");
   const [category, setCategory] = useState<CategoryId | null>(initial?.category ?? null);
   const [sub, setSub] = useState(initial?.subcategory ?? "");
@@ -85,6 +87,13 @@ export function ExpenseForm({ initial, suppliers, submitLabel, onSubmit }: Expen
   const pickSub = (s: string) => {
     setSub(s);
     if (category) setVat(defaultVat(category, s));
+  };
+
+  /** Every logistics partner is booked the same way, so all of them run through the same delivery formula. */
+  const pickPartner = (name: string) => {
+    setSupplier(name);
+    pickSub(PARTNER_TYPE);
+    setPm("invoice");
   };
 
   const onFile = async (f: File | undefined) => {
@@ -156,6 +165,14 @@ export function ExpenseForm({ initial, suppliers, submitLabel, onSubmit }: Expen
           ))}
         </div>
       </Field>
+
+      {category === "logistics" && partners.length > 0 && (
+        <Field group label="Logistics partner">
+          <div className="flex flex-wrap gap-1.5">
+            {partners.map((d) => <Chip key={d.id} small active={supplier === d.name} onClick={() => pickPartner(d.name)}>{d.name}</Chip>)}
+          </div>
+        </Field>
+      )}
 
       {category && (
         <Field group label="Type">
